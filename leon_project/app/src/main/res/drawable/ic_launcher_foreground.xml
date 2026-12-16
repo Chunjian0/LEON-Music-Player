@@ -3,7 +3,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Simple LEON mark: one clear L and three audio bars. -->
-    <path android:fillColor="#43E8F5" android:pathData="M27,24h13v45h27v13h-40z"/>
-    <path android:fillColor="#B49AFF" android:pathData="M58,57h10v25h-10zM73,43h10v39h-10zM88,29h10v53h-10z"/>
+    <!-- Simple LEON mark: a bold L paired with three clean audio bars. -->
+    <path android:fillColor="#43E8F5" android:pathData="M25,24h13v44h29v12h-42z"/>
+    <path android:fillColor="#B49AFF" android:pathData="M54,60h9v20h-9zM67,44h9v36h-9zM80,28h7v52h-7z"/>
 </vector>
