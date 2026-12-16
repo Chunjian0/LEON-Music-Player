@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -73,6 +74,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep app content clear of Android's status and navigation bars (including 3-button navigation).
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.rgb(8, 11, 19)
+        window.navigationBarColor = android.graphics.Color.rgb(8, 11, 19)
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
         if (ContextCompat.checkSelfPermission(this, audioPermission) == PackageManager.PERMISSION_GRANTED) {
             scanMusic()
@@ -254,8 +260,9 @@ private fun LeonPlayerScreen(
     }
     val visibleTracks = filteredTracks()
 
-    Surface(Modifier.fillMaxSize(), color = LeonBg) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = LeonBg) {
+        // Extra breathing room below the player controls, above the system navigation area.
+        Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("LEON", color = LeonCyan, fontSize = 29.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
