@@ -296,7 +296,7 @@ private fun LeonPlayerScreen(
                 items(visibleTracks, key = { it.id }) { track ->
                     val index = tracks.indexOfFirst { it.id == track.id }
                     Row(Modifier.fillMaxWidth().background(LeonPanel, RoundedCornerShape(13.dp)).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AlbumArt(track.artwork, Modifier.size(48.dp))
+                        AlbumArt(track.artwork, Modifier.size(48.dp), track.title, track.artist)
                         Column(Modifier.weight(1f).clickable { if (index >= 0) onPlay(index) }.padding(horizontal = 10.dp)) {
                             Text(track.title, color = LeonText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
                             Text(track.artist, color = LeonMuted, fontSize = 11.sp, maxLines = 1)
@@ -364,7 +364,7 @@ private fun PlayerPanel(
     val actualPosition = position.coerceIn(0L, actualDuration.coerceAtLeast(0L))
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).background(LeonPanel, RoundedCornerShape(20.dp)).padding(13.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AlbumArt(shownArt, Modifier.size(62.dp))
+            AlbumArt(shownArt, Modifier.size(62.dp), shownTitle, shownArtist)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text("NOW PLAYING  /  LEON AUDIO", color = LeonCyan, fontSize = 8.sp, letterSpacing = 1.4.sp)
                 Text(shownTitle, color = LeonText, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
@@ -402,12 +402,19 @@ private fun PlayerPanel(
 }
 
 @Composable
-private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier) {
+private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier, title: String = "", artist: String = "") {
     val context = LocalContext.current
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, uri) {
-        value = if (uri == null) null else withContext(Dispatchers.IO) {
-            try { context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } }
-            catch (_: Exception) { null }
+    val artworkKey = "$artist|$title"
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, artworkKey, uri) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                if (title.isNotBlank() || artist.isNotBlank()) ArtworkRepository.load(context, title, artist)
+                else if (uri != null) context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                else null
+            } catch (_: Exception) {
+                try { if (uri != null) context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } else null }
+                catch (_: Exception) { null }
+            }
         }
     }
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF193344)), contentAlignment = Alignment.Center) {
