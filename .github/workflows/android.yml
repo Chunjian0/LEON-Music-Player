@@ -36,7 +36,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Release LEON V1.1')
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Enable V1.1 release publishing')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
