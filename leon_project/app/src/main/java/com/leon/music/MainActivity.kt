@@ -107,7 +107,8 @@ class MainActivity : ComponentActivity() {
                     onPlay = ::playTrack, onRefresh = ::scanMusic,
                     onToggleFavorite = ::toggleFavorite, onCreatePlaylist = ::createPlaylist,
                     onAddToPlaylist = ::addToPlaylist, onRemoveFromPlaylist = ::removeFromPlaylist,
-                    onDeletePlaylist = ::deletePlaylist
+                    onDeletePlaylist = ::deletePlaylist,
+                    onShuffleChanged = { enabled -> prefs.edit().putBoolean("shuffle_enabled", enabled).apply() }
                 )
             }
         }
@@ -156,6 +157,8 @@ class MainActivity : ComponentActivity() {
                 MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist).setAlbumTitle(t.album).setArtworkUri(t.artwork).build()
             ).build()
         }
+        // LEON starts in automatic shuffle mode by default. The choice is remembered.
+        p.shuffleModeEnabled = prefs.getBoolean("shuffle_enabled", true)
         p.setMediaItems(items, index, 0L)
         p.prepare()
         p.play()
@@ -340,7 +343,11 @@ private fun LeonPlayerScreen(
                 onTogglePlay = { if (player?.isPlaying == true) player.pause() else player?.play() },
                 onPrevious = { player?.seekToPreviousMediaItem() }, onNext = { player?.seekToNextMediaItem() },
                 onRepeat = { val next = when (player?.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE; Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }; player?.repeatMode = next },
-                onShuffle = { player?.shuffleModeEnabled = !(player?.shuffleModeEnabled ?: false) }
+                onShuffle = {
+                    val enabled = !(player?.shuffleModeEnabled ?: false)
+                    player?.shuffleModeEnabled = enabled
+                    onShuffleChanged(enabled)
+                }
             )
         }
     }
