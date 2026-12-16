@@ -51,7 +51,8 @@ internal object ArtworkRepository {
     private fun lookupYoutubeThumbnail(title: String, artist: String): Bitmap? {
         var connection: HttpURLConnection? = null
         return try {
-            val query = URLEncoder.encode("$artist $title official audio", "UTF-8")
+            val searchTerms = if (artist.equals("Unknown artist", true)) "$title official audio" else "$artist $title official audio"
+            val query = URLEncoder.encode(searchTerms, "UTF-8")
             val endpoint = "https://www.youtube.com/results?search_query=$query"
             connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 4500
@@ -65,7 +66,7 @@ internal object ArtworkRepository {
             if (html.length < 1000) return null
 
             val titleTokens = tokens(title)
-            val artistTokens = tokens(artist).filterNot { it in setOf("official", "music", "records", "topic") }
+            val artistTokens = if (artist.equals("Unknown artist", true)) emptyList() else tokens(artist).filterNot { it in setOf("official", "music", "records", "topic") }
             if (titleTokens.isEmpty()) return null
 
             val chunks = html.split("\"videoRenderer\":{").drop(1).take(12)
