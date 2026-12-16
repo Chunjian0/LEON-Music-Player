@@ -36,12 +36,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Enable V1.1 release publishing')
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Publish V1.1 APK')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.1 LEON-v1.1.apk \
-            --repo "${{ github.repository }}" \
-            --target "${{ github.sha }}" \
-            --title "LEON V1.1 — Playlist Update" \
-            --notes "LEON V1.1 improves playlist management and the translucent playlist interface. See the README for features and installation notes."
+          if gh release view v1.1 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v1.1 LEON-v1.1.apk --clobber --repo "${{ github.repository }}"
+          else
+            gh release create v1.1 LEON-v1.1.apk \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "LEON V1.1 — Playlist Update" \
+              --notes "LEON V1.1 improves playlist management and the translucent playlist interface. See the README for features and installation notes."
+          fi
