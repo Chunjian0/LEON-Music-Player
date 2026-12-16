@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -23,13 +23,25 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
+      - name: Build APK
         working-directory: leon_project
         run: gradle --no-daemon assembleDebug
+      - name: Prepare public APK
+        run: cp leon_project/app/build/outputs/apk/debug/app-debug.apk LEON-v1.0.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LEON-Music-Player-debug-apk
-          path: leon_project/app/build/outputs/apk/debug/app-debug.apk
+          name: LEON-V1.0-APK
+          path: LEON-v1.0.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Release LEON V1.0')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0 LEON-v1.0.apk \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "LEON V1.0 — First Public Release" \
+            --notes "LEON V1.0 is the first public release of LEON Music Player. See the README for features and installation notes."
