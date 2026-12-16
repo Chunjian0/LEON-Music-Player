@@ -222,7 +222,8 @@ private fun LeonPlayerScreen(
     tracks: List<Track>, status: String, player: MediaController?, favorites: Set<Long>, playlists: List<LeonPlaylist>,
     onPlay: (Int) -> Unit, onRefresh: () -> Unit, onToggleFavorite: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (String, Long) -> Unit,
-    onRemoveFromPlaylist: (String, Long) -> Unit, onDeletePlaylist: (String) -> Unit
+    onRemoveFromPlaylist: (String, Long) -> Unit, onDeletePlaylist: (String) -> Unit,
+    onShuffleChanged: (Boolean) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("ALL") }
