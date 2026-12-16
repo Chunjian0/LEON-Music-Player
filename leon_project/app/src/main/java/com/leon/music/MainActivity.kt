@@ -316,7 +316,7 @@ private fun LeonPlayerScreen(
                 items(visibleTracks, key = { it.id }) { track ->
                     val index = tracks.indexOfFirst { it.id == track.id }
                     Row(Modifier.fillMaxWidth().background(LeonPanel, RoundedCornerShape(13.dp)).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AlbumArt(track.artwork, Modifier.size(48.dp), track.title, track.artist)
+                        AlbumArt(track.artwork, Modifier.size(48.dp).clickable { if (index >= 0) onPlay(index) }, track.title, track.artist)
                         Column(Modifier.weight(1f).clickable { if (index >= 0) onPlay(index) }.padding(horizontal = 10.dp)) {
                             Text(track.title, color = LeonText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
                             Text(track.artist, color = LeonMuted, fontSize = 11.sp, maxLines = 1)
