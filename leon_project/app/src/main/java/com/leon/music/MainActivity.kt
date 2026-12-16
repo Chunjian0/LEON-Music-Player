@@ -2,6 +2,10 @@ package com.leon.music
 
 import android.Manifest
 import android.content.ContentUris
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -65,6 +69,14 @@ class MainActivity : ComponentActivity() {
     private val tracks = mutableStateListOf<Track>()
     private var status by mutableStateOf("Preparing your music library…")
     private val prefs by lazy { getSharedPreferences("leon_player", MODE_PRIVATE) }
+    private val scanHandler = Handler(Looper.getMainLooper())
+    private val scanRunnable = Runnable { scanMusic() }
+    private val audioObserver = object : ContentObserver(scanHandler) {
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            scanHandler.removeCallbacks(scanRunnable)
+            scanHandler.postDelayed(scanRunnable, 700L)
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { scanMusic(); requestNotificationPermission() }
@@ -74,6 +86,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Automatically refresh the library when Android MediaStore detects newly added audio.
+        contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, audioObserver)
         // Keep app content clear of Android's status and navigation bars (including 3-button navigation).
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.rgb(8, 11, 19)
@@ -192,6 +206,8 @@ class MainActivity : ComponentActivity() {
     private fun deletePlaylist(name: String) { savePlaylists(loadPlaylists().filterNot { it.name == name }) }
 
     override fun onDestroy() {
+        contentResolver.unregisterContentObserver(audioObserver)
+        scanHandler.removeCallbacks(scanRunnable)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
         super.onDestroy()
