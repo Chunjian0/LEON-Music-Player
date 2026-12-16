@@ -12,6 +12,8 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.media3.common.MediaItem
@@ -108,7 +114,9 @@ class MainActivity : ComponentActivity() {
                     onToggleFavorite = ::toggleFavorite, onCreatePlaylist = ::createPlaylist,
                     onAddToPlaylist = ::addToPlaylist, onRemoveFromPlaylist = ::removeFromPlaylist,
                     onDeletePlaylist = ::deletePlaylist,
-                    onShuffleChanged = { enabled -> prefs.edit().putBoolean("shuffle_enabled", enabled).apply() }
+                    onShuffleChanged = { enabled -> prefs.edit().putBoolean("shuffle_enabled", enabled).apply() },
+                    backgroundUri = prefs.getString("background_uri", null),
+                    onBackgroundChanged = { uri -> prefs.edit().putString("background_uri", uri).apply() }
                 )
             }
         }
@@ -223,7 +231,8 @@ private fun LeonPlayerScreen(
     onPlay: (Int) -> Unit, onRefresh: () -> Unit, onToggleFavorite: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (String, Long) -> Unit,
     onRemoveFromPlaylist: (String, Long) -> Unit, onDeletePlaylist: (String) -> Unit,
-    onShuffleChanged: (Boolean) -> Unit
+    onShuffleChanged: (Boolean) -> Unit,
+    backgroundUri: String?, onBackgroundChanged: (String?) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("ALL") }
@@ -243,6 +252,21 @@ private fun LeonPlayerScreen(
     var refreshKey by remember { mutableIntStateOf(0) }
     var favoriteIds by remember { mutableStateOf(favorites) }
     var playlistItems by remember { mutableStateOf(playlists) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var nowPlayingOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            onBackgroundChanged(uri.toString())
+        }
+    }
+    val backgroundBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, backgroundUri) {
+        value = withContext(Dispatchers.IO) {
+            try { backgroundUri?.let { context.contentResolver.openInputStream(android.net.Uri.parse(it))?.use { stream -> android.graphics.BitmapFactory.decodeStream(stream) } } }
+            catch (_: Exception) { null }
+        }
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -281,6 +305,8 @@ private fun LeonPlayerScreen(
     val visibleTracks = filteredTracks()
 
     Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = LeonBg) {
+        Box(Modifier.fillMaxSize()) {
+        if (backgroundBitmap != null) Image(backgroundBitmap!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.30f)
         // Extra breathing room below the player controls, above the system navigation area.
         Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -289,6 +315,7 @@ private fun LeonPlayerScreen(
                     Text("A PERSONAL MUSIC INTERFACE", color = LeonMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
                 }
                 IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh library", tint = LeonCyan) }
+                IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Default.Settings, "Settings", tint = LeonCyan) }
             }
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp), placeholder = { Text("Search tracks, artists, albums") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = LeonCyan, unfocusedBorderColor = LeonPanel2))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -348,9 +375,36 @@ private fun LeonPlayerScreen(
                     val enabled = !(player?.shuffleModeEnabled ?: false)
                     player?.shuffleModeEnabled = enabled
                     onShuffleChanged(enabled)
-                }
+                },
+                onOpen = { nowPlayingOpen = true }
             )
         }
+        }
+    }
+
+    if (settingsOpen) {
+        AlertDialog(onDismissRequest = { settingsOpen = false },
+            title = { Text("LEON settings") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("APP BACKGROUND", color = LeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Choose a photo from your phone. LEON will keep using it until you change or remove it.", color = LeonMuted, fontSize = 12.sp)
+                OutlinedButton(onClick = { backgroundPicker.launch(arrayOf("image/*")); settingsOpen = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image, null); Spacer(Modifier.width(8.dp)); Text("Choose my own picture") }
+                OutlinedButton(onClick = { onBackgroundChanged(null); settingsOpen = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Restore default background") }
+            } },
+            confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("DONE", color = LeonCyan) } },
+            containerColor = LeonPanel, titleContentColor = LeonText, textContentColor = LeonMuted)
+    }
+    if (nowPlayingOpen) {
+        FullNowPlayingDialog(player, playing, shownTitle = player?.mediaMetadata?.title?.toString() ?: currentTitle,
+            shownArtist = player?.mediaMetadata?.artist?.toString() ?: currentArtist,
+            artworkUri = player?.mediaMetadata?.artworkUri ?: currentArtwork,
+            position = position, duration = duration, repeatMode = repeatMode, shuffle = shuffle,
+            onDismiss = { nowPlayingOpen = false },
+            onTogglePlay = { if (player?.isPlaying == true) player.pause() else player?.play() },
+            onPrevious = { player?.seekToPreviousMediaItem() }, onNext = { player?.seekToNextMediaItem() },
+            onSeek = { player?.seekTo(it); position = it },
+            onRepeat = { val next = when (player?.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE; Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }; player?.repeatMode = next },
+            onShuffle = { val enabled = !(player?.shuffleModeEnabled ?: false); player?.shuffleModeEnabled = enabled; onShuffleChanged(enabled) })
     }
 
     if (createDialog) {
@@ -378,7 +432,7 @@ private fun PlayerPanel(
     player: MediaController?, playing: Boolean, title: String, artist: String, artwork: android.net.Uri?,
     position: Long, duration: Long, dragging: Boolean, onDragging: (Boolean) -> Unit, onSeek: (Long) -> Unit,
     repeatMode: Int, shuffle: Boolean, onTogglePlay: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
-    onRepeat: () -> Unit, onShuffle: () -> Unit
+    onRepeat: () -> Unit, onShuffle: () -> Unit, onOpen: () -> Unit
 ) {
     val metadata = player?.mediaMetadata
     val shownTitle = metadata?.title?.toString()?.takeIf { it.isNotBlank() } ?: title
@@ -387,7 +441,7 @@ private fun PlayerPanel(
     val actualDuration = (player?.duration?.takeIf { it > 0 } ?: duration).coerceAtLeast(0L)
     val actualPosition = position.coerceIn(0L, actualDuration.coerceAtLeast(0L))
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).background(LeonPanel, RoundedCornerShape(20.dp)).padding(13.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
             AlbumArt(shownArt, Modifier.size(62.dp), shownTitle, shownArtist)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text("NOW PLAYING  /  LEON AUDIO", color = LeonCyan, fontSize = 8.sp, letterSpacing = 1.4.sp)
@@ -425,6 +479,49 @@ private fun PlayerPanel(
     }
 }
 
+
+@Composable
+private fun FullNowPlayingDialog(
+    player: MediaController?, playing: Boolean, shownTitle: String, shownArtist: String,
+    artworkUri: android.net.Uri?, position: Long, duration: Long, repeatMode: Int, shuffle: Boolean,
+    onDismiss: () -> Unit, onTogglePlay: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
+    onSeek: (Long) -> Unit, onRepeat: () -> Unit, onShuffle: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(LeonBg).padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.KeyboardArrowDown, "Close player", tint = LeonText) }
+                Text("LEON AUDIO", color = LeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Default.GraphicEq, null, tint = LeonViolet)
+            }
+            Spacer(Modifier.height(30.dp))
+            AlbumArt(artworkUri, Modifier.fillMaxWidth().aspectRatio(1f), shownTitle, shownArtist)
+            Spacer(Modifier.height(28.dp))
+            Text(shownTitle, color = LeonText, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(shownArtist, color = LeonMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(26.dp))
+            Slider(value = position.coerceIn(0L, duration.coerceAtLeast(1L)).toFloat(),
+                onValueChange = { onSeek(it.toLong()) }, valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                colors = SliderDefaults.colors(thumbColor = LeonCyan, activeTrackColor = LeonCyan, inactiveTrackColor = LeonPanel2))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatTime(position), color = LeonMuted, fontSize = 11.sp)
+                Text(formatTime(duration), color = LeonMuted, fontSize = 11.sp)
+            }
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffle) LeonCyan else LeonMuted) }
+                IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", tint = LeonText, modifier = Modifier.size(36.dp)) }
+                FilledIconButton(onClick = onTogglePlay, modifier = Modifier.size(68.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = LeonCyan, contentColor = LeonBg)) {
+                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", modifier = Modifier.size(38.dp))
+                }
+                IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", tint = LeonText, modifier = Modifier.size(36.dp)) }
+                IconButton(onClick = onRepeat) { Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (repeatMode != Player.REPEAT_MODE_OFF) LeonCyan else LeonMuted) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier, title: String = "", artist: String = "") {
     val context = LocalContext.current
@@ -432,9 +529,7 @@ private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier, title
     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, artworkKey, uri) {
         value = withContext(Dispatchers.IO) {
             try {
-                if (title.isNotBlank() || artist.isNotBlank()) ArtworkRepository.load(context, title, artist)
-                else if (uri != null) context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
-                else null
+                if (uri != null) context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } else null
             } catch (_: Exception) {
                 try { if (uri != null) context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } else null }
                 catch (_: Exception) { null }
