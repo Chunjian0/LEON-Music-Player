@@ -38,8 +38,12 @@ internal object ArtworkRepository {
         }
 
         val seed = "$artist|$title".hashCode()
+        val portraitFile = File(dir, "artist_${digest(artist)}.jpg")
         val portrait = if (artist.isNotBlank() && !artist.equals("Unknown artist", true)) {
-            lookupSingerImage(artist)
+            if (portraitFile.exists()) BitmapFactory.decodeFile(portraitFile.absolutePath)
+            else lookupSingerImage(artist)?.also { image ->
+                runCatching { portraitFile.outputStream().use { image.compress(Bitmap.CompressFormat.JPEG, 82, it) } }
+            }
         } else null
         val generated = if (portrait != null) pixelatePortrait(portrait, seed) else makeLandscape(seed)
 
