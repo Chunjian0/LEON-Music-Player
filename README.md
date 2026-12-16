@@ -24,7 +24,7 @@ Download the APK to your Android phone, open it, and approve installation from y
 - **Playback controls** — play/pause, previous/next, seek, shuffle, and repeat.
 - **Search** — find tracks by title, artist, or album.
 - **Favourites** — save favourite tracks between sessions.
-- **Playlists** — create playlists and add or remove songs.
+- **Playlists** — create playlists, add or remove songs, and browse them in translucent horizontal cards that keep your custom wallpaper visible.
 - **Now Playing** — dedicated full-screen player with animated visual details.
 - **Personal backgrounds** — choose an image from your device and change the app wallpaper.
 - **Custom player interface** — translucent panels, adaptive app icon, and a dark neon LEON theme.
