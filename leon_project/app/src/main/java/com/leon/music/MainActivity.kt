@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -338,7 +339,7 @@ private fun LeonPlayerScreen(
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
                 items(visibleTracks, key = { it.id }) { track ->
                     val index = tracks.indexOfFirst { it.id == track.id }
-                    Row(Modifier.fillMaxWidth().background(LeonPanel, RoundedCornerShape(13.dp)).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().background(Color(0xF20A111D), RoundedCornerShape(13.dp)).border(1.dp, Color(0x5543E8F5), RoundedCornerShape(13.dp)).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         AlbumArt(track.artwork, Modifier.size(48.dp).clickable { if (index >= 0) onPlay(index) }, track.title, track.artist)
                         Column(Modifier.weight(1f).clickable { if (index >= 0) onPlay(index) }.padding(horizontal = 10.dp)) {
                             Text(track.title, color = LeonText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
@@ -436,13 +437,13 @@ private fun PlayerPanel(
     val shownArt = metadata?.artworkUri ?: artwork
     val actualDuration = (player?.duration?.takeIf { it > 0 } ?: duration).coerceAtLeast(0L)
     val actualPosition = position.coerceIn(0L, actualDuration.coerceAtLeast(0L))
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).background(LeonPanel, RoundedCornerShape(20.dp)).padding(13.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).background(Color(0xF50A111D), RoundedCornerShape(20.dp)).border(1.dp, Color(0x7743E8F5), RoundedCornerShape(20.dp)).padding(13.dp)) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
             AlbumArt(shownArt, Modifier.size(62.dp), shownTitle, shownArtist)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text("NOW PLAYING  /  LEON AUDIO", color = LeonCyan, fontSize = 8.sp, letterSpacing = 1.4.sp)
-                Text(shownTitle, color = LeonText, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                Text(shownArtist, color = LeonMuted, fontSize = 11.sp, maxLines = 1)
+                Text(shownTitle, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                Text(shownArtist, color = Color(0xFFD2DEEC), fontSize = 11.sp, maxLines = 1)
             }
             Box(Modifier.size(8.dp).background(if (playing) LeonCyan else LeonMuted, RoundedCornerShape(50)))
         }
