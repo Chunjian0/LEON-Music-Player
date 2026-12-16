@@ -10,6 +10,9 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val exoPlayer = ExoPlayer.Builder(this).build()
+        // Shuffle is enabled on first launch, so playback is already random without opening LEON.
+        exoPlayer.shuffleModeEnabled = getSharedPreferences("leon_player", MODE_PRIVATE)
+            .getBoolean("shuffle_enabled", true)
         mediaSession = MediaSession.Builder(this, exoPlayer).build()
     }
 
