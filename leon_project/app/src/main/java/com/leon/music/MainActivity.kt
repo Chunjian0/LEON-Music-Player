@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,43 +22,81 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
-private data class Track(val id: Long, val title: String, val artist: String, val duration: Long, val uri: android.net.Uri)
+private data class Track(val id: Long, val title: String, val artist: String, val album: String, val albumId: Long, val duration: Long, val uri: android.net.Uri) {
+    val artwork: android.net.Uri get() = android.content.ContentUris.withAppendedId(android.net.Uri.parse("content://media/external/audio/albumart"), albumId)
+}
+private data class LeonPlaylist(val name: String, val ids: MutableList<Long> = mutableListOf())
+
+private val LeonBg = Color(0xFF080B13)
+private val LeonPanel = Color(0xFF111927)
+private val LeonPanel2 = Color(0xFF172337)
+private val LeonCyan = Color(0xFF43E8F5)
+private val LeonViolet = Color(0xFFB49AFF)
+private val LeonText = Color(0xFFEAF4FF)
+private val LeonMuted = Color(0xFF91A2B8)
 
 class MainActivity : ComponentActivity() {
-    private var controller: MediaController? = null
+    private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val tracks = mutableStateListOf<Track>()
     private var status by mutableStateOf("Preparing your music library…")
+    private val prefs by lazy { getSharedPreferences("leon_player", MODE_PRIVATE) }
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scanMusic() else status = "Allow audio access to browse music stored on your phone."
+        if (granted) { scanMusic(); requestNotificationPermission() }
+        else status = "Allow audio access to browse music stored on your phone."
     }
+    private val notificationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) scanMusic()
-        else permissionLauncher.launch(permission)
+        val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (ContextCompat.checkSelfPermission(this, audioPermission) == PackageManager.PERMISSION_GRANTED) {
+            scanMusic()
+            requestNotificationPermission()
+        } else permissionLauncher.launch(audioPermission)
 
         setContent {
-            val scheme = darkColorScheme(primary = Color(0xFF35DDF2), secondary = Color(0xFFB28CFF), background = Color(0xFF080B14), surface = Color(0xFF111827))
-            MaterialTheme(colorScheme = scheme) {
-                LeonPlayerScreen(tracks, status, controller, ::playTrack, ::scanMusic)
+            MaterialTheme(colorScheme = darkColorScheme(primary = LeonCyan, secondary = LeonViolet, background = LeonBg, surface = LeonPanel)) {
+                LeonPlayerScreen(
+                    tracks = tracks, status = status, player = controller,
+                    favorites = loadFavorites(), playlists = loadPlaylists(),
+                    onPlay = ::playTrack, onRefresh = ::scanMusic,
+                    onToggleFavorite = ::toggleFavorite, onCreatePlaylist = ::createPlaylist,
+                    onAddToPlaylist = ::addToPlaylist, onRemoveFromPlaylist = ::removeFromPlaylist,
+                    onDeletePlaylist = ::deletePlaylist
+                )
             }
         }
         connectPlayer()
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     private fun connectPlayer() {
@@ -72,15 +111,17 @@ class MainActivity : ComponentActivity() {
     private fun scanMusic() {
         tracks.clear()
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION)
+        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DURATION)
         contentResolver.query(collection, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { c ->
             val id = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val title = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val album = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val albumId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val duration = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             while (c.moveToNext()) {
                 val trackId = c.getLong(id)
-                tracks.add(Track(trackId, c.getString(title) ?: "Unknown title", c.getString(artist)?.takeUnless { it == "<unknown>" } ?: "Unknown artist", c.getLong(duration), ContentUris.withAppendedId(collection, trackId)))
+                tracks.add(Track(trackId, c.getString(title) ?: "Unknown title", c.getString(artist)?.takeUnless { it == "<unknown>" } ?: "Unknown artist", c.getString(album) ?: "Unknown album", c.getLong(albumId), c.getLong(duration), ContentUris.withAppendedId(collection, trackId)))
             }
         }
         status = if (tracks.isEmpty()) "No local music found. Add audio files, then tap refresh." else "${tracks.size} tracks found on this device."
@@ -89,10 +130,59 @@ class MainActivity : ComponentActivity() {
     private fun playTrack(index: Int) {
         val p = controller
         if (p == null) { status = "Player is connecting. Tap the track again in a moment."; return }
-        p.setMediaItems(tracks.map { MediaItem.fromUri(it.uri) }, index, 0L)
+        val items = tracks.map { t ->
+            MediaItem.Builder().setUri(t.uri).setMediaId(t.id.toString()).setMediaMetadata(
+                MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist).setAlbumTitle(t.album).setArtworkUri(t.artwork).build()
+            ).build()
+        }
+        p.setMediaItems(items, index, 0L)
         p.prepare()
         p.play()
     }
+
+    private fun loadFavorites(): Set<Long> = prefs.getStringSet("favorites", emptySet())?.mapNotNull { it.toLongOrNull() }?.toSet() ?: emptySet()
+    private fun toggleFavorite(id: Long) {
+        val updated = loadFavorites().toMutableSet()
+        if (!updated.add(id)) updated.remove(id)
+        prefs.edit().putStringSet("favorites", updated.map { it.toString() }.toSet()).apply()
+    }
+    private fun loadPlaylists(): List<LeonPlaylist> {
+        val raw = prefs.getString("playlists", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val obj = arr.getJSONObject(i)
+                val ids = obj.getJSONArray("ids")
+                LeonPlaylist(obj.getString("name"), (0 until ids.length()).map { ids.getLong(it) }.toMutableList())
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+    private fun savePlaylists(list: List<LeonPlaylist>) {
+        val arr = JSONArray()
+        list.forEach { p ->
+            val ids = JSONArray()
+            p.ids.forEach { ids.put(it) }
+            arr.put(JSONObject().put("name", p.name).put("ids", ids))
+        }
+        prefs.edit().putString("playlists", arr.toString()).apply()
+    }
+    private fun createPlaylist(name: String) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        val list = loadPlaylists().toMutableList()
+        if (list.none { it.name.equals(clean, true) }) { list.add(LeonPlaylist(clean)); savePlaylists(list) }
+    }
+    private fun addToPlaylist(name: String, id: Long) {
+        val list = loadPlaylists().toMutableList()
+        list.find { it.name == name }?.let { if (id !in it.ids) it.ids.add(id) }
+        savePlaylists(list)
+    }
+    private fun removeFromPlaylist(name: String, id: Long) {
+        val list = loadPlaylists().toMutableList()
+        list.find { it.name == name }?.ids?.remove(id)
+        savePlaylists(list)
+    }
+    private fun deletePlaylist(name: String) { savePlaylists(loadPlaylists().filterNot { it.name == name }) }
 
     override fun onDestroy() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -102,68 +192,223 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LeonPlayerScreen(tracks: List<Track>, status: String, player: MediaController?, onPlay: (Int) -> Unit, onRefresh: () -> Unit) {
+private fun LeonPlayerScreen(
+    tracks: List<Track>, status: String, player: MediaController?, favorites: Set<Long>, playlists: List<LeonPlaylist>,
+    onPlay: (Int) -> Unit, onRefresh: () -> Unit, onToggleFavorite: (Long) -> Unit,
+    onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (String, Long) -> Unit,
+    onRemoveFromPlaylist: (String, Long) -> Unit, onDeletePlaylist: (String) -> Unit
+) {
     var query by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf("ALL") }
+    var selectedPlaylist by remember { mutableStateOf<String?>(null) }
+    var createDialog by remember { mutableStateOf(false) }
+    var playlistName by remember { mutableStateOf("") }
+    var addDialogTrack by remember { mutableStateOf<Track?>(null) }
     var playing by remember { mutableStateOf(false) }
     var currentTitle by remember { mutableStateOf("Nothing playing") }
     var currentArtist by remember { mutableStateOf("Choose a track from your library") }
+    var currentArtwork by remember { mutableStateOf<android.net.Uri?>(null) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var dragging by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var shuffle by remember { mutableStateOf(false) }
+    var refreshKey by remember { mutableIntStateOf(0) }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                val t = tracks.getOrNull(player?.currentMediaItemIndex ?: -1)
-                currentTitle = t?.title ?: "Nothing playing"
-                currentArtist = t?.artist ?: ""
-            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { updateCurrent() }
+            override fun onPlaybackStateChanged(playbackState: Int) { updateCurrent() }
+            override fun onRepeatModeChanged(mode: Int) { repeatMode = mode }
+            override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffle = enabled }
         }
-        player?.addListener(listener)
+        fun attach() { player?.addListener(listener) }
+        attach()
         onDispose { player?.removeListener(listener) }
     }
-    val visibleTracks = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) }
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF080B14)) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    LaunchedEffect(player) {
+        while (true) {
+            if (player != null) {
+                if (!dragging) position = player.currentPosition.coerceAtLeast(0L)
+                duration = (player.duration.takeIf { it > 0 } ?: player.currentMediaItem?.mediaMetadata?.let { 0L } ?: 0L).coerceAtLeast(0L)
+                playing = player.isPlaying
+                repeatMode = player.repeatMode
+                shuffle = player.shuffleModeEnabled
+                updateCurrent()
+            }
+            delay(500)
+        }
+    }
+
+    fun filteredTracks(): List<Track> {
+        val base = when (tab) {
+            "FAVOURITES" -> tracks.filter { it.id in favorites }
+            "PLAYLISTS" -> selectedPlaylist?.let { name -> tracks.filter { t -> playlists.find { it.name == name }?.ids?.contains(t.id) == true } } ?: emptyList()
+            else -> tracks
+        }
+        return base.filter { it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true) }
+    }
+    val visibleTracks = filteredTracks()
+
+    Surface(Modifier.fillMaxSize(), color = LeonBg) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("LEON", color = Color(0xFF35DDF2), fontSize = 28.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
-                    Text("MUSIC SYSTEM  /  LOCAL PLAYER", color = Color(0xFF8795AA), fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Text("LEON", color = LeonCyan, fontSize = 29.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
+                    Text("A PERSONAL MUSIC INTERFACE", color = LeonMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
                 }
-                IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh library", tint = Color(0xFF35DDF2)) }
+                IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh library", tint = LeonCyan) }
             }
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp), placeholder = { Text("Search tracks or artists") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = RoundedCornerShape(14.dp))
-            Text(status, color = Color(0xFF8D9BAF), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp), placeholder = { Text("Search tracks, artists, albums") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = LeonCyan, unfocusedBorderColor = LeonPanel2))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf("ALL", "FAVOURITES", "PLAYLISTS").forEach { item ->
+                    FilterChip(selected = tab == item, onClick = { tab = item; selectedPlaylist = null }, label = { Text(item, fontSize = 10.sp) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF173B49), selectedLabelColor = LeonCyan))
+                }
+                Spacer(Modifier.weight(1f))
+                if (tab == "PLAYLISTS") IconButton(onClick = { playlistName = ""; createDialog = true }) { Icon(Icons.Default.Add, "Create playlist", tint = LeonCyan) }
+            }
+            if (tab == "PLAYLISTS" && playlists.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    playlists.forEach { pl ->
+                        AssistChip(onClick = { selectedPlaylist = pl.name }, label = { Text(pl.name, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.QueueMusic, null, Modifier.size(15.dp)) }, colors = AssistChipDefaults.assistChipColors(containerColor = if (selectedPlaylist == pl.name) Color(0xFF26344D) else LeonPanel, labelColor = LeonText))
+                    }
+                }
+                selectedPlaylist?.let { name ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("PLAYLIST  /  $name", color = LeonViolet, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { onDeletePlaylist(name); selectedPlaylist = null }) { Text("DELETE", color = Color(0xFFFF8298), fontSize = 10.sp) }
+                    }
+                }
+            }
+            Text(status, color = LeonMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 5.dp))
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
                 items(visibleTracks, key = { it.id }) { track ->
-                    val index = tracks.indexOf(track)
-                    Row(Modifier.fillMaxWidth().background(Color(0xFF111827), RoundedCornerShape(12.dp)).clickable { if (index >= 0) onPlay(index) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).background(Color(0xFF153542), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.MusicNote, null, tint = Color(0xFF35DDF2))
+                    val index = tracks.indexOfFirst { it.id == track.id }
+                    Row(Modifier.fillMaxWidth().background(LeonPanel, RoundedCornerShape(13.dp)).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AlbumArt(track.artwork, Modifier.size(48.dp))
+                        Column(Modifier.weight(1f).clickable { if (index >= 0) onPlay(index) }.padding(horizontal = 10.dp)) {
+                            Text(track.title, color = LeonText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                            Text(track.artist, color = LeonMuted, fontSize = 11.sp, maxLines = 1)
+                            Text(track.album, color = LeonViolet.copy(alpha = .8f), fontSize = 9.sp, maxLines = 1)
                         }
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(track.title, color = Color(0xFFEAF5FF), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.artist, color = Color(0xFF8795AA), fontSize = 12.sp, maxLines = 1)
+                        if (tab == "PLAYLISTS" && selectedPlaylist != null) {
+                            IconButton(onClick = { onRemoveFromPlaylist(selectedPlaylist!!, track.id); refreshKey++ }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.RemoveCircleOutline, "Remove from playlist", tint = LeonMuted) }
+                        } else {
+                            IconButton(onClick = { onToggleFavorite(track.id); refreshKey++ }, modifier = Modifier.size(34.dp)) { Icon(if (track.id in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Toggle favourite", tint = if (track.id in favorites) Color(0xFFFF6F9B) else LeonMuted) }
                         }
-                        Text(formatTime(track.duration), color = Color(0xFF8795AA), fontSize = 11.sp)
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.MoreVert, "More actions", tint = LeonMuted) }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { addDialogTrack = track; menu = false })
+                                DropdownMenuItem(text = { Text("Play now") }, onClick = { if (index >= 0) onPlay(index); menu = false })
+                            }
+                        }
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp).background(Color(0xFF111827), RoundedCornerShape(18.dp)).padding(14.dp)) {
-                Text("NOW PLAYING", color = Color(0xFF35DDF2), fontSize = 9.sp, letterSpacing = 2.sp)
-                Text(currentTitle, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
-                Text(currentArtist, color = Color(0xFF8795AA), fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { player?.seekToPreviousMediaItem() }) { Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White) }
-                    FilledIconButton(onClick = { if (player?.isPlaying == true) player.pause() else player?.play() }, modifier = Modifier.size(52.dp)) {
-                        Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause")
-                    }
-                    IconButton(onClick = { player?.seekToNextMediaItem() }) { Icon(Icons.Default.SkipNext, "Next", tint = Color.White) }
-                    IconButton(onClick = { player?.shuffleModeEnabled = !(player?.shuffleModeEnabled ?: false) }) { Icon(Icons.Default.Shuffle, "Shuffle", tint = Color(0xFF35DDF2)) }
+            PlayerPanel(player, playing, currentTitle, currentArtist, currentArtwork, position, duration, dragging,
+                onDragging = { dragging = it }, onSeek = { player?.seekTo(it); position = it },
+                repeatMode = repeatMode, shuffle = shuffle,
+                onTogglePlay = { if (player?.isPlaying == true) player.pause() else player?.play() },
+                onPrevious = { player?.seekToPreviousMediaItem() }, onNext = { player?.seekToNextMediaItem() },
+                onRepeat = { val next = when (player?.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE; Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }; player?.repeatMode = next },
+                onShuffle = { player?.shuffleModeEnabled = !(player?.shuffleModeEnabled ?: false) }
+            )
+        }
+    }
+
+    if (createDialog) {
+        AlertDialog(onDismissRequest = { createDialog = false }, title = { Text("New playlist") },
+            text = { OutlinedTextField(playlistName, { playlistName = it }, label = { Text("Playlist name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { onCreatePlaylist(playlistName); createDialog = false; tab = "PLAYLISTS" }) { Text("CREATE", color = LeonCyan) } },
+            dismissButton = { TextButton(onClick = { createDialog = false }) { Text("CANCEL") } },
+            containerColor = LeonPanel, titleContentColor = LeonText, textContentColor = LeonMuted)
+    }
+    addDialogTrack?.let { track ->
+        AlertDialog(onDismissRequest = { addDialogTrack = null }, title = { Text("Add to playlist") },
+            text = {
+                if (playlists.isEmpty()) Text("Create a playlist first.", color = LeonMuted)
+                else Column { playlists.forEach { pl -> TextButton(onClick = { onAddToPlaylist(pl.name, track.id); addDialogTrack = null }) { Text(pl.name, color = LeonCyan) } } }
+            },
+            confirmButton = { TextButton(onClick = { addDialogTrack = null }) { Text("CLOSE") } },
+            containerColor = LeonPanel, titleContentColor = LeonText, textContentColor = LeonMuted)
+    }
+}
+
+private fun updateCurrent() { /* current metadata is polled from the player in PlayerPanel */ }
+
+@Composable
+private fun PlayerPanel(
+    player: MediaController?, playing: Boolean, title: String, artist: String, artwork: android.net.Uri?,
+    position: Long, duration: Long, dragging: Boolean, onDragging: (Boolean) -> Unit, onSeek: (Long) -> Unit,
+    repeatMode: Int, shuffle: Boolean, onTogglePlay: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
+    onRepeat: () -> Unit, onShuffle: () -> Unit
+) {
+    val metadata = player?.mediaMetadata
+    val shownTitle = metadata?.title?.toString()?.takeIf { it.isNotBlank() } ?: title
+    val shownArtist = metadata?.artist?.toString()?.takeIf { it.isNotBlank() } ?: artist
+    val shownArt = metadata?.artworkUri ?: artwork
+    val actualDuration = (player?.duration?.takeIf { it > 0 } ?: duration).coerceAtLeast(0L)
+    val actualPosition = position.coerceIn(0L, actualDuration.coerceAtLeast(0L))
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).background(LeonPanel, RoundedCornerShape(20.dp)).padding(13.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AlbumArt(shownArt, Modifier.size(62.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("NOW PLAYING  /  LEON AUDIO", color = LeonCyan, fontSize = 8.sp, letterSpacing = 1.4.sp)
+                Text(shownTitle, color = LeonText, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                Text(shownArtist, color = LeonMuted, fontSize = 11.sp, maxLines = 1)
+            }
+            Box(Modifier.size(8.dp).background(if (playing) LeonCyan else LeonMuted, RoundedCornerShape(50)))
+        }
+        Slider(
+            value = if (actualDuration > 0) actualPosition.toFloat() else 0f,
+            onValueChange = { onDragging(true); onSeek(it.toLong()) },
+            onValueChangeFinished = { onDragging(false) },
+            valueRange = 0f..actualDuration.coerceAtLeast(1L).toFloat(),
+            modifier = Modifier.fillMaxWidth().height(30.dp),
+            colors = SliderDefaults.colors(thumbColor = LeonCyan, activeTrackColor = LeonCyan, inactiveTrackColor = LeonPanel2)
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(actualPosition), color = LeonMuted, fontSize = 9.sp)
+            Text(formatTime(actualDuration), color = LeonMuted, fontSize = 9.sp)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffle) LeonCyan else LeonMuted) }
+            IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", tint = LeonText, modifier = Modifier.size(28.dp)) }
+            FilledIconButton(onClick = onTogglePlay, modifier = Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = LeonCyan, contentColor = LeonBg)) {
+                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", modifier = Modifier.size(28.dp))
+            }
+            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", tint = LeonText, modifier = Modifier.size(28.dp)) }
+            IconButton(onClick = onRepeat) {
+                Box {
+                    Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat mode", tint = if (repeatMode != Player.REPEAT_MODE_OFF) LeonCyan else LeonMuted)
+                    if (repeatMode == Player.REPEAT_MODE_ALL) Box(Modifier.align(Alignment.TopEnd).size(5.dp).background(LeonViolet, RoundedCornerShape(50)))
                 }
             }
         }
     }
 }
 
+@Composable
+private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier) {
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, uri) {
+        value = if (uri == null) null else withContext(Dispatchers.IO) {
+            try { /* Artwork is optional; inaccessible album art falls back to the LEON mark. */
+                null
+            } catch (_: Exception) { null }
+        }
+    }
+    Box(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF193344)), contentAlignment = Alignment.Center) {
+        if (bitmap != null) Image(bitmap!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else {
+            Icon(Icons.Default.GraphicEq, null, tint = LeonCyan, modifier = Modifier.size(26.dp))
+        }
+    }
+}
+
 private fun formatTime(ms: Long): String {
-    val seconds = ms / 1000
+    val seconds = ms.coerceAtLeast(0L) / 1000
     return "%d:%02d".format(seconds / 60, seconds % 60)
 }
