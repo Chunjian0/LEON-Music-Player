@@ -12,8 +12,8 @@ android {
         applicationId = "com.leon.music"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
 
     // Keep Java bytecode target aligned with Kotlin (JVM 17).
