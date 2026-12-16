@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.leon.music"
     compileSdk = 35
+
     defaultConfig {
         applicationId = "com.leon.music"
         minSdk = 26
@@ -14,7 +15,20 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
-    buildFeatures { compose = true }
+
+    // Keep Java bytecode target aligned with Kotlin (JVM 17).
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose = true
+    }
 }
 
 dependencies {
