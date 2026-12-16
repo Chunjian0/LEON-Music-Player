@@ -7,11 +7,11 @@
 
 A clean, cyberpunk-inspired Android music player for your own music library. LEON combines a dark neon interface with practical playback controls, personalisation, and playlist management.
 
-## Download LEON V1.1
+## Download LEON V1.2
 
-**The latest release is here, with improved playlist management and a refreshed translucent playlist interface.**
+**The latest release features a cleaner, more recognisable launcher icon while keeping LEON's original neon colours.**
 
-- **[Download LEON V1.1 APK](https://github.com/Chunjian0/LEON-Music-Player/releases/latest/download/LEON-v1.1.apk)**
+- **[Download LEON V1.2 APK](https://github.com/Chunjian0/LEON-Music-Player/releases/latest/download/LEON-v1.2.apk)**
 - [View all GitHub Releases](https://github.com/Chunjian0/LEON-Music-Player/releases)
 
 Download the APK to your Android phone, open it, and approve installation from your browser or file manager if Android asks. This is a direct GitHub download; Google Play is not required.
@@ -27,7 +27,7 @@ Download the APK to your Android phone, open it, and approve installation from y
 - **Playlists** — create playlists, add or remove songs, and browse them in translucent horizontal cards that keep your custom wallpaper visible.
 - **Now Playing** — dedicated full-screen player with animated visual details.
 - **Personal backgrounds** — choose an image from your device and change the app wallpaper.
-- **Custom player interface** — translucent panels, adaptive app icon, and a dark neon LEON theme.
+- **Custom player interface** — translucent panels and a dark neon LEON theme.
 - **Android media integration** — playback notification and lock-screen media controls.
 
 ## Compatibility
@@ -64,9 +64,9 @@ The APK is generated at:
 
 ## Versioning
 
-- **Public release:** LEON V1.1
-- Android `versionCode`: 11, so existing test installations can update to this public build.
-- Future public updates will use V1.2, V1.3, and so on.
+- **Public release:** LEON V1.2
+- Android `versionCode`: 13, so existing installations can update to this build.
+- Future public updates will use V1.3, V1.4, and so on.
 
 ## Feedback
 
