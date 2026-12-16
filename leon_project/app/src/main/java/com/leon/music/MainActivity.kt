@@ -14,11 +14,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode as AnimationRepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -304,6 +312,18 @@ private fun LeonPlayerScreen(
         return base.filter { it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true) }
     }
     val visibleTracks = filteredTracks()
+    val startOrResumePlayback: () -> Unit = {
+        if (player?.isPlaying == true) {
+            player.pause()
+        } else if (player?.currentMediaItem == null) {
+            if (tracks.isNotEmpty()) {
+                val startIndex = if (player?.shuffleModeEnabled == true || shuffle) kotlin.random.Random.nextInt(tracks.size) else 0
+                onPlay(startIndex)
+            }
+        } else {
+            player?.play()
+        }
+    }
 
     Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = LeonBg) {
         Box(Modifier.fillMaxSize()) {
@@ -370,12 +390,7 @@ private fun LeonPlayerScreen(
                 expanded = playerExpanded, onToggleExpanded = { playerExpanded = !playerExpanded },
                 onDragging = { dragging = it }, onSeek = { player?.seekTo(it); position = it },
                 repeatMode = repeatMode, shuffle = shuffle,
-                onTogglePlay = {
-                    if (player?.isPlaying == true) player.pause()
-                    else if (player?.currentMediaItem == null) {
-                        if (tracks.isNotEmpty()) onPlay(kotlin.random.Random.nextInt(tracks.size))
-                    } else player?.play()
-                },
+                onTogglePlay = startOrResumePlayback,
                 onPrevious = { player?.seekToPreviousMediaItem() }, onNext = { player?.seekToNextMediaItem() },
                 onRepeat = { val next = when (player?.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE; Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }; player?.repeatMode = next },
                 onShuffle = {
@@ -407,7 +422,7 @@ private fun LeonPlayerScreen(
             artworkUri = player?.mediaMetadata?.artworkUri ?: currentArtwork,
             position = position, duration = duration, repeatMode = repeatMode, shuffle = shuffle,
             onDismiss = { nowPlayingOpen = false },
-            onTogglePlay = { if (player?.isPlaying == true) player.pause() else player?.play() },
+            onTogglePlay = startOrResumePlayback,
             onPrevious = { player?.seekToPreviousMediaItem() }, onNext = { player?.seekToNextMediaItem() },
             onSeek = { player?.seekTo(it); position = it },
             onRepeat = { val next = when (player?.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE; Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }; player?.repeatMode = next },
@@ -501,20 +516,32 @@ private fun FullNowPlayingDialog(
     onDismiss: () -> Unit, onTogglePlay: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
     onSeek: (Long) -> Unit, onRepeat: () -> Unit, onShuffle: () -> Unit
 ) {
+    val motion = rememberInfiniteTransition(label = "now-playing-motion")
+    val artworkScale by motion.animateFloat(
+        initialValue = 0.985f, targetValue = 1.015f,
+        animationSpec = infiniteRepeatable(animation = tween(2600), repeatMode = AnimationRepeatMode.Reverse),
+        label = "artwork-breathe"
+    )
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(LeonBg).padding(horizontal = 24.dp, vertical = 32.dp),
+        Column(Modifier.fillMaxSize().background(LeonBg)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onDismiss) { Icon(Icons.Default.KeyboardArrowDown, "Close player", tint = LeonText) }
                 Text("LEON AUDIO", color = LeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
                 Icon(Icons.Default.GraphicEq, null, tint = LeonViolet)
             }
-            Spacer(Modifier.height(30.dp))
-            AlbumArt(artworkUri, Modifier.fillMaxWidth().aspectRatio(1f), shownTitle, shownArtist)
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(18.dp))
+            AlbumArt(artworkUri, Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
+                scaleX = artworkScale
+                scaleY = artworkScale
+            }, shownTitle, shownArtist)
+            Spacer(Modifier.height(24.dp))
             Text(shownTitle, color = LeonText, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(shownArtist, color = LeonMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(18.dp))
             Slider(value = position.coerceIn(0L, duration.coerceAtLeast(1L)).toFloat(),
                 onValueChange = { onSeek(it.toLong()) }, valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
                 colors = SliderDefaults.colors(thumbColor = LeonCyan, activeTrackColor = LeonCyan, inactiveTrackColor = LeonPanel2))
@@ -522,7 +549,7 @@ private fun FullNowPlayingDialog(
                 Text(formatTime(position), color = LeonMuted, fontSize = 11.sp)
                 Text(formatTime(duration), color = LeonMuted, fontSize = 11.sp)
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffle) LeonCyan else LeonMuted) }
                 IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", tint = LeonText, modifier = Modifier.size(36.dp)) }
