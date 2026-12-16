@@ -3,8 +3,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Keep the full mark inside the adaptive-icon safe zone. -->
-    <path android:fillColor="#43E8F5" android:pathData="M25,25h11v43h29v11h-40z"/>
-    <path android:fillColor="#B49AFF" android:pathData="M53,37h8v16h-8zM66,29h8v24h-8zM79,40h8v13h-8z"/>
-    <path android:fillColor="#43E8F5" android:pathData="M52,63h8v16h-8zM66,59h8v20h-8zM80,63h8v16h-8z"/>
+    <!-- Simple LEON mark: one clear L and three audio bars. -->
+    <path android:fillColor="#43E8F5" android:pathData="M27,24h13v45h27v13h-40z"/>
+    <path android:fillColor="#B49AFF" android:pathData="M58,57h10v25h-10zM73,43h10v39h-10zM88,29h10v53h-10z"/>
 </vector>
