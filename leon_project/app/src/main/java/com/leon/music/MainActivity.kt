@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -346,18 +347,55 @@ private fun LeonPlayerScreen(
                 Spacer(Modifier.weight(1f))
                 if (tab == "PLAYLISTS") IconButton(onClick = { playlistName = ""; createDialog = true }) { Icon(Icons.Default.Add, "Create playlist", tint = LeonCyan) }
             }
-            if (tab == "PLAYLISTS" && playlistItems.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    playlistItems.forEach { pl ->
-                        AssistChip(onClick = { selectedPlaylist = pl.name }, label = { Text(pl.name, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.QueueMusic, null, Modifier.size(15.dp)) }, colors = AssistChipDefaults.assistChipColors(containerColor = if (selectedPlaylist == pl.name) Color(0xFF26344D) else LeonPanel, labelColor = LeonText))
+            if (tab == "PLAYLISTS") {
+                if (playlistItems.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        contentPadding = PaddingValues(end = 4.dp)
+                    ) {
+                        items(playlistItems, key = { it.name }) { pl ->
+                            val selected = selectedPlaylist == pl.name
+                            Column(
+                                Modifier.width(154.dp).clip(RoundedCornerShape(16.dp))
+                                    .background(if (selected) Color(0xAA173746) else Color(0x88101829))
+                                    .border(1.dp, if (selected) LeonCyan.copy(alpha = .9f) else Color(0x6643E8F5), RoundedCornerShape(16.dp))
+                                    .clickable { selectedPlaylist = pl.name }
+                                    .padding(horizontal = 13.dp, vertical = 12.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.QueueMusic, null, tint = if (selected) LeonCyan else LeonViolet, modifier = Modifier.size(19.dp))
+                                    Spacer(Modifier.weight(1f))
+                                    Text(if (selected) "SELECTED" else "PLAYLIST", color = if (selected) LeonCyan else LeonMuted, fontSize = 8.sp, letterSpacing = 1.sp)
+                                }
+                                Text(pl.name, color = LeonText, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp))
+                                Text("${pl.ids.size} SONGS", color = LeonMuted, fontSize = 9.sp, letterSpacing = .8.sp,
+                                    modifier = Modifier.padding(top = 3.dp))
+                            }
+                        }
                     }
-                }
-                selectedPlaylist?.let { name ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("PLAYLIST  /  $name", color = LeonViolet, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { onDeletePlaylist(name); playlistItems = playlistItems.filterNot { it.name == name }; selectedPlaylist = null }) { Text("DELETE", color = Color(0xFFFF8298), fontSize = 10.sp) }
+                    selectedPlaylist?.let { name ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("PLAYLIST  /  $name", color = LeonViolet, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                onDeletePlaylist(name)
+                                playlistItems = playlistItems.filterNot { it.name == name }
+                                selectedPlaylist = playlistItems.firstOrNull()?.name
+                            }) { Text("DELETE", color = Color(0xFFFF8298), fontSize = 10.sp) }
+                        }
                     }
+                } else {
+                    Text("NO PLAYLISTS YET  ·  TAP + TO CREATE ONE", color = LeonMuted, fontSize = 10.sp,
+                        modifier = Modifier.padding(vertical = 12.dp))
                 }
+            }
+            if (tab == "PLAYLISTS" && selectedPlaylist != null && visibleTracks.isEmpty()) {
+                Text("THIS PLAYLIST IS EMPTY  ·  ADD SONGS FROM THE ALL TAB USING ⋮  →  ADD TO PLAYLIST",
+                    color = LeonMuted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 8.dp))
+            } else if (tab == "PLAYLISTS" && selectedPlaylist == null && playlistItems.isNotEmpty()) {
+                Text("SELECT A PLAYLIST ABOVE TO VIEW ITS SONGS", color = LeonMuted, fontSize = 10.sp,
+                    modifier = Modifier.padding(vertical = 8.dp))
             }
             Text(status, color = LeonMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 5.dp))
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
@@ -432,15 +470,42 @@ private fun LeonPlayerScreen(
     if (createDialog) {
         AlertDialog(onDismissRequest = { createDialog = false }, title = { Text("New playlist") },
             text = { OutlinedTextField(playlistName, { playlistName = it }, label = { Text("Playlist name") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { onCreatePlaylist(playlistName); if (playlistName.isNotBlank() && playlistItems.none { it.name.equals(playlistName.trim(), true) }) playlistItems = playlistItems + LeonPlaylist(playlistName.trim()); createDialog = false; tab = "PLAYLISTS" }) { Text("CREATE", color = LeonCyan) } },
+            confirmButton = { TextButton(onClick = {
+                val cleanName = playlistName.trim()
+                if (cleanName.isNotBlank() && playlistItems.none { it.name.equals(cleanName, true) }) {
+                    onCreatePlaylist(cleanName)
+                    playlistItems = playlistItems + LeonPlaylist(cleanName)
+                    selectedPlaylist = cleanName
+                }
+                createDialog = false
+                tab = "PLAYLISTS"
+            }) { Text("CREATE", color = LeonCyan) } },
             dismissButton = { TextButton(onClick = { createDialog = false }) { Text("CANCEL") } },
             containerColor = LeonPanel, titleContentColor = LeonText, textContentColor = LeonMuted)
     }
     addDialogTrack?.let { track ->
         AlertDialog(onDismissRequest = { addDialogTrack = null }, title = { Text("Add to playlist") },
             text = {
-                if (playlists.isEmpty()) Text("Create a playlist first.", color = LeonMuted)
-                else Column { playlists.forEach { pl -> TextButton(onClick = { onAddToPlaylist(pl.name, track.id); addDialogTrack = null }) { Text(pl.name, color = LeonCyan) } } }
+                if (playlistItems.isEmpty()) Text("Create a playlist first.", color = LeonMuted)
+                else Column {
+                    playlistItems.forEach { pl ->
+                        val alreadyAdded = track.id in pl.ids
+                        TextButton(onClick = {
+                            if (!alreadyAdded) {
+                                onAddToPlaylist(pl.name, track.id)
+                                playlistItems = playlistItems.map { item ->
+                                    if (item.name == pl.name) item.copy(ids = (item.ids + track.id).distinct().toMutableList()) else item
+                                }
+                            }
+                            addDialogTrack = null
+                        }) {
+                            Icon(if (alreadyAdded) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline, null,
+                                tint = if (alreadyAdded) LeonCyan else LeonMuted, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(pl.name + if (alreadyAdded) "  ·  ADDED" else "", color = if (alreadyAdded) LeonCyan else LeonText)
+                        }
+                    }
+                }
             },
             confirmButton = { TextButton(onClick = { addDialogTrack = null }) { Text("CLOSE") } },
             containerColor = LeonPanel, titleContentColor = LeonText, textContentColor = LeonMuted)
