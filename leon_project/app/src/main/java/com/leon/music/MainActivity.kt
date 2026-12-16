@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -214,6 +215,8 @@ private fun LeonPlayerScreen(
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     var shuffle by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var favoriteIds by remember { mutableStateOf(favorites) }
+    var playlistItems by remember { mutableStateOf(playlists) }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -243,8 +246,8 @@ private fun LeonPlayerScreen(
 
     fun filteredTracks(): List<Track> {
         val base = when (tab) {
-            "FAVOURITES" -> tracks.filter { it.id in favorites }
-            "PLAYLISTS" -> selectedPlaylist?.let { name -> tracks.filter { t -> playlists.find { it.name == name }?.ids?.contains(t.id) == true } } ?: emptyList()
+            "FAVOURITES" -> tracks.filter { it.id in favoriteIds }
+            "PLAYLISTS" -> selectedPlaylist?.let { name -> tracks.filter { t -> playlistItems.find { it.name == name }?.ids?.contains(t.id) == true } } ?: emptyList()
             else -> tracks
         }
         return base.filter { it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true) }
@@ -268,16 +271,16 @@ private fun LeonPlayerScreen(
                 Spacer(Modifier.weight(1f))
                 if (tab == "PLAYLISTS") IconButton(onClick = { playlistName = ""; createDialog = true }) { Icon(Icons.Default.Add, "Create playlist", tint = LeonCyan) }
             }
-            if (tab == "PLAYLISTS" && playlists.isNotEmpty()) {
+            if (tab == "PLAYLISTS" && playlistItems.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    playlists.forEach { pl ->
+                    playlistItems.forEach { pl ->
                         AssistChip(onClick = { selectedPlaylist = pl.name }, label = { Text(pl.name, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.QueueMusic, null, Modifier.size(15.dp)) }, colors = AssistChipDefaults.assistChipColors(containerColor = if (selectedPlaylist == pl.name) Color(0xFF26344D) else LeonPanel, labelColor = LeonText))
                     }
                 }
                 selectedPlaylist?.let { name ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("PLAYLIST  /  $name", color = LeonViolet, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { onDeletePlaylist(name); selectedPlaylist = null }) { Text("DELETE", color = Color(0xFFFF8298), fontSize = 10.sp) }
+                        TextButton(onClick = { onDeletePlaylist(name); playlistItems = playlistItems.filterNot { it.name == name }; selectedPlaylist = null }) { Text("DELETE", color = Color(0xFFFF8298), fontSize = 10.sp) }
                     }
                 }
             }
@@ -293,9 +296,9 @@ private fun LeonPlayerScreen(
                             Text(track.album, color = LeonViolet.copy(alpha = .8f), fontSize = 9.sp, maxLines = 1)
                         }
                         if (tab == "PLAYLISTS" && selectedPlaylist != null) {
-                            IconButton(onClick = { onRemoveFromPlaylist(selectedPlaylist!!, track.id); refreshKey++ }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.RemoveCircleOutline, "Remove from playlist", tint = LeonMuted) }
+                            IconButton(onClick = { onRemoveFromPlaylist(selectedPlaylist!!, track.id); playlistItems = playlistItems.map { if (it.name == selectedPlaylist) it.copy(ids = it.ids.filterNot { id -> id == track.id }.toMutableList()) else it }; refreshKey++ }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.RemoveCircleOutline, "Remove from playlist", tint = LeonMuted) }
                         } else {
-                            IconButton(onClick = { onToggleFavorite(track.id); refreshKey++ }, modifier = Modifier.size(34.dp)) { Icon(if (track.id in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Toggle favourite", tint = if (track.id in favorites) Color(0xFFFF6F9B) else LeonMuted) }
+                            IconButton(onClick = { onToggleFavorite(track.id); favoriteIds = if (track.id in favoriteIds) favoriteIds - track.id else favoriteIds + track.id; refreshKey++ }, modifier = Modifier.size(34.dp)) { Icon(if (track.id in favoriteIds) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Toggle favourite", tint = if (track.id in favoriteIds) Color(0xFFFF6F9B) else LeonMuted) }
                         }
                         var menu by remember { mutableStateOf(false) }
                         Box {
@@ -322,7 +325,7 @@ private fun LeonPlayerScreen(
     if (createDialog) {
         AlertDialog(onDismissRequest = { createDialog = false }, title = { Text("New playlist") },
             text = { OutlinedTextField(playlistName, { playlistName = it }, label = { Text("Playlist name") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { onCreatePlaylist(playlistName); createDialog = false; tab = "PLAYLISTS" }) { Text("CREATE", color = LeonCyan) } },
+            confirmButton = { TextButton(onClick = { onCreatePlaylist(playlistName); if (playlistName.isNotBlank() && playlistItems.none { it.name.equals(playlistName.trim(), true) }) playlistItems = playlistItems + LeonPlaylist(playlistName.trim()); createDialog = false; tab = "PLAYLISTS" }) { Text("CREATE", color = LeonCyan) } },
             dismissButton = { TextButton(onClick = { createDialog = false }) { Text("CANCEL") } },
             containerColor = LeonPanel, titleContentColor = LeonText, textContentColor = LeonMuted)
     }
@@ -393,18 +396,16 @@ private fun PlayerPanel(
 
 @Composable
 private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, uri) {
         value = if (uri == null) null else withContext(Dispatchers.IO) {
-            try { /* Artwork is optional; inaccessible album art falls back to the LEON mark. */
-                null
-            } catch (_: Exception) { null }
+            try { context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } }
+            catch (_: Exception) { null }
         }
     }
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF193344)), contentAlignment = Alignment.Center) {
         if (bitmap != null) Image(bitmap!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else {
-            Icon(Icons.Default.GraphicEq, null, tint = LeonCyan, modifier = Modifier.size(26.dp))
-        }
+        else Icon(Icons.Default.GraphicEq, null, tint = LeonCyan, modifier = Modifier.size(26.dp))
     }
 }
 
