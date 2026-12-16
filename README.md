@@ -7,11 +7,11 @@
 
 A clean, cyberpunk-inspired Android music player for your own music library. LEON combines a dark neon interface with practical playback controls, personalisation, and playlist management.
 
-## Download LEON V1.0
+## Download LEON V1.1
 
-**The first public release is here.**
+**The latest release is here, with improved playlist management and a refreshed translucent playlist interface.**
 
-- **[Download LEON V1.0 APK](https://github.com/Chunjian0/LEON-Music-Player/releases/latest/download/LEON-v1.0.apk)**
+- **[Download LEON V1.1 APK](https://github.com/Chunjian0/LEON-Music-Player/releases/latest/download/LEON-v1.1.apk)**
 - [View all GitHub Releases](https://github.com/Chunjian0/LEON-Music-Player/releases)
 
 Download the APK to your Android phone, open it, and approve installation from your browser or file manager if Android asks. This is a direct GitHub download; Google Play is not required.
@@ -64,9 +64,9 @@ The APK is generated at:
 
 ## Versioning
 
-- **Public release:** LEON V1.0
+- **Public release:** LEON V1.1
 - Android `versionCode`: 11, so existing test installations can update to this public build.
-- Future public updates will use V1.1, V1.2, and so on.
+- Future public updates will use V1.2, V1.3, and so on.
 
 ## Feedback
 
