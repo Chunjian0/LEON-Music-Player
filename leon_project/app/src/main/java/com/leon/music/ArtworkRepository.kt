@@ -3,9 +3,6 @@ package com.leon.music
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Rect
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -15,10 +12,9 @@ import kotlin.random.Random
 import org.json.JSONObject
 
 /**
- * Creates a distinct pixel-art cover for every track.
- * Singer photos are looked up from Wikimedia/Wikipedia and cached per artist.
- * If no real photo is available, a distinct pixel avatar is generated per artist.
- * Every track gets its own scene, selected from its title and artist.
+ * Looks up a matching YouTube video thumbnail and pixelates it.
+ * If YouTube lookup is unavailable or no credible match is found, it creates
+ * an original, deterministic cyberpunk pixel-art landscape for that track.
  */
 internal object ArtworkRepository {
     private const val OUTPUT_SIZE = 256
@@ -26,107 +22,97 @@ internal object ArtworkRepository {
     private const val MAX_CACHE_BYTES = 12L * 1024L * 1024L
 
     fun load(context: Context, title: String, artist: String): Bitmap {
-        val dir = File(context.cacheDir, "leon_artwork").apply { mkdirs() }
+        // New cache version forces old repetitive v1.2/v1.3 images to regenerate.
+        val dir = File(context.cacheDir, "leon_artwork_v2").apply { mkdirs() }
+        val safeTitle = title.ifBlank { "Unknown track" }
         val safeArtist = artist.ifBlank { "Unknown artist" }
-        val key = digest(safeArtist + "|" + title)
-        val target = File(dir, key + ".jpg")
+        val target = File(dir, digest(safeArtist + "|" + safeTitle) + ".jpg")
         if (target.exists()) {
             target.setLastModified(System.currentTimeMillis())
             BitmapFactory.decodeFile(target.absolutePath)?.let { return it }
         }
 
-        val artistFile = File(dir, "artist_" + digest(safeArtist) + ".jpg")
-        val singer = if (artistFile.exists()) {
-            BitmapFactory.decodeFile(artistFile.absolutePath)
-        } else {
-            val found = if (!safeArtist.equals("Unknown artist", true)) lookupSingerImage(safeArtist) else null
-            val portrait = found ?: makeSingerAvatar(safeArtist.hashCode())
-            runCatching {
-                artistFile.outputStream().use { portrait.compress(Bitmap.CompressFormat.JPEG, 86, it) }
-            }
-            portrait
-        }
+        val youtubeCover = lookupYoutubeThumbnail(safeTitle, safeArtist)
+        val artwork = youtubeCover?.let { pixelate(it) }
+            ?: makeCyberpunkLandscape(safeTitle, safeArtist)
 
-        val cover = makeTrackCover(title, safeArtist, singer)
         runCatching {
-            target.outputStream().use { cover.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            target.outputStream().use { artwork.compress(Bitmap.CompressFormat.JPEG, 88, it) }
             trimCache(dir)
         }
-        return cover
+        return artwork
     }
 
-    private fun lookupSingerImage(artist: String): Bitmap? {
-        // Search Commons for actual artist portraits first; Wikipedia summary is the fallback.
-        val terms = artist.split(Regex("\\s+")).filter { it.length > 1 }
+    /**
+     * Uses YouTube's public search results page (no user sign-in/API key).
+     * This is best-effort because YouTube can change or rate-limit its HTML.
+     * A result is accepted only when its displayed title resembles the local track.
+     */
+    private fun lookupYoutubeThumbnail(title: String, artist: String): Bitmap? {
         var connection: HttpURLConnection? = null
-        try {
-            val query = URLEncoder.encode(artist + " singer portrait", "UTF-8")
-            val endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
-                query + "&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url&iiurlwidth=512&format=json"
-            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3500
-                readTimeout = 3500
-                setRequestProperty("User-Agent", "LEONMusicPlayer/1.3 (Android artwork)")
-            }
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                val pages = json.optJSONObject("query")?.optJSONObject("pages")
-                if (pages != null) {
-                    val candidates = mutableListOf<Pair<Int, String>>()
-                    val iterator = pages.keys()
-                    while (iterator.hasNext()) {
-                        val page = pages.getJSONObject(iterator.next())
-                        val name = page.optString("title").lowercase()
-                        val info = page.optJSONArray("imageinfo")?.optJSONObject(0)
-                        val imageUrl = info?.optString("thumburl").orEmpty()
-                        if (imageUrl.startsWith("https://")) {
-                            var score = terms.count { name.contains(it.lowercase()) } * 4
-                            if (name.contains("portrait") || name.contains("press")) score += 3
-                            if (name.contains("singer") || name.contains("musician")) score += 2
-                            if (name.contains("logo") || name.contains("album") || name.contains("cover")) score -= 5
-                            candidates.add(score to imageUrl)
-                        }
-                    }
-                    val best = candidates.maxByOrNull { it.first }
-                    if (best != null && best.first >= maxOf(3, terms.size * 2)) {
-                        downloadBitmap(best.second)?.let { return cropSquare(it) }
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        } finally {
-            connection?.disconnect()
-        }
-
-        var wiki: HttpURLConnection? = null
         return try {
-            val encoded = URLEncoder.encode(artist, "UTF-8").replace("+", "%20")
-            wiki = (URL("https://en.wikipedia.org/api/rest_v1/page/summary/" + encoded).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 2500
-                readTimeout = 2500
-                setRequestProperty("User-Agent", "LEONMusicPlayer/1.3")
+            val query = URLEncoder.encode("$artist $title official audio", "UTF-8")
+            val endpoint = "https://www.youtube.com/results?search_query=$query"
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4500
+                readTimeout = 5500
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36")
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
             }
-            if (wiki.responseCode != HttpURLConnection.HTTP_OK) return null
-            val json = JSONObject(wiki.inputStream.bufferedReader().use { it.readText() })
-            val pageTitle = json.optString("title").lowercase()
-            val matches = terms.count { pageTitle.contains(it.lowercase()) }
-            val imageUrl = json.optJSONObject("thumbnail")?.optString("source").orEmpty()
-            if (matches < maxOf(1, terms.size / 2) || !imageUrl.startsWith("https://")) null
-            else downloadBitmap(imageUrl)?.let { cropSquare(it) }
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
+            val html = connection.inputStream.bufferedReader().use { it.readText() }
+            if (html.length < 1000) return null
+
+            val titleTokens = tokens(title)
+            val artistTokens = tokens(artist).filterNot { it in setOf("official", "music", "records", "topic") }
+            if (titleTokens.isEmpty()) return null
+
+            val chunks = html.split("\"videoRenderer\":{").drop(1).take(12)
+            val candidates = chunks.mapNotNull { chunk ->
+                val id = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(chunk)?.groupValues?.get(1)
+                    ?: return@mapNotNull null
+                val encodedTitle = Regex("\"title\":\\{\"runs\":\\[\\{\"text\":\"((?:\\\\.|[^\"])*)\"")
+                    .find(chunk)?.groupValues?.get(1)
+                    ?: Regex("\"title\":\\{\"simpleText\":\"((?:\\\\.|[^\"])*)\"")
+                        .find(chunk)?.groupValues?.get(1)
+                    ?: return@mapNotNull null
+                val videoTitle = runCatching { JSONObject("{\"v\":\"$encodedTitle\"}").optString("v") }
+                    .getOrDefault(encodedTitle).lowercase()
+                val videoTokens = tokens(videoTitle)
+                val titleHits = titleTokens.count { it in videoTokens }
+                val artistHits = artistTokens.count { it in videoTokens }
+                val titleRatio = titleHits.toFloat() / titleTokens.size
+                val artistRatio = if (artistTokens.isEmpty()) 1f else artistHits.toFloat() / artistTokens.size
+                if (titleRatio < 0.5f || (artistTokens.isNotEmpty() && artistHits == 0)) return@mapNotNull null
+
+                var score = titleRatio * 100f + artistRatio * 35f
+                if (videoTitle.contains("official")) score += 8f
+                if (videoTitle.contains("audio") || videoTitle.contains("music video")) score += 5f
+                if (videoTitle.contains("karaoke") || videoTitle.contains("cover") || videoTitle.contains("reaction")) score -= 30f
+                score to id
+            }.sortedByDescending { it.first }
+
+            val videoId = candidates.firstOrNull()?.second ?: return null
+            downloadBitmap("https://i.ytimg.com/vi/$videoId/hqdefault.jpg")?.let { cropSquare(it) }
         } catch (_: Exception) {
             null
         } finally {
-            wiki?.disconnect()
+            connection?.disconnect()
         }
     }
+
+    private fun tokens(value: String): List<String> =
+        value.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length > 1 && it !in setOf("the", "and", "feat", "ft", "audio", "official", "lyrics", "video") }
 
     private fun downloadBitmap(url: String): Bitmap? {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3500
-                readTimeout = 3500
-                setRequestProperty("User-Agent", "LEONMusicPlayer/1.3")
+                connectTimeout = 4000
+                readTimeout = 4500
+                setRequestProperty("User-Agent", "LEONMusicPlayer/1.4 (Android artwork)")
             }
             if (connection.responseCode == HttpURLConnection.HTTP_OK) {
                 connection.inputStream.use { BitmapFactory.decodeStream(it) }
@@ -140,153 +126,157 @@ internal object ArtworkRepository {
 
     private fun cropSquare(source: Bitmap): Bitmap {
         val side = minOf(source.width, source.height)
-        val left = (source.width - side) / 2
-        val top = (source.height - side) / 2
-        val cropped = Bitmap.createBitmap(source, left, top, side, side)
+        val cropped = Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2, side, side)
         return Bitmap.createScaledBitmap(cropped, GRID, GRID, false)
     }
 
-    // A deterministic but genuinely different 8-bit face for every artist when no photo exists.
-    private fun makeSingerAvatar(seed: Int): Bitmap {
-        val r = Random(seed)
-        val px = IntArray(GRID * GRID) { 0xFF17263B.toInt() }
-        val skin = intArrayOf(0xFFF0C6A4.toInt(), 0xFFD99B76.toInt(), 0xFFB97858.toInt(), 0xFF8C5947.toInt())[r.nextInt(4)]
-        val hair = intArrayOf(0xFF171522.toInt(), 0xFF4A2B28.toInt(), 0xFFB56B35.toInt(), 0xFFDED0B4.toInt(), 0xFF384C73.toInt(), 0xFF8D426C.toInt())[r.nextInt(6)]
-        val shirt = intArrayOf(0xFF43BFD0.toInt(), 0xFFB17BE0.toInt(), 0xFFE39A55.toInt(), 0xFF4F9B72.toInt(), 0xFFDB5E82.toInt())[r.nextInt(5)]
-        val glow = intArrayOf(0xFF43E8F5.toInt(), 0xFFB49AFF.toInt(), 0xFFFFA66D.toInt())[r.nextInt(3)]
-        fun rect(x1: Int, y1: Int, x2: Int, y2: Int, c: Int) {
-            for (y in y1.coerceIn(0, GRID)..y2.coerceIn(0, GRID)) for (x in x1.coerceIn(0, GRID)..x2.coerceIn(0, GRID)) {
-                if (x in 0 until GRID && y in 0 until GRID) px[y * GRID + x] = c
-            }
-        }
-        // Background neon blocks and shoulders.
-        rect(4, 5, 59, 58, 0xFF20334D.toInt())
-        repeat(8) { rect(r.nextInt(4, 58), r.nextInt(5, 40), r.nextInt(5, 59), r.nextInt(6, 42), glow) }
-        rect(10, 45, 53, 63, 0xFF111827.toInt())
-        rect(15, 43, 48, 63, shirt)
-        rect(22, 36, 41, 49, skin)
-        // Face silhouette with varied width and hair style.
-        val faceLeft = 20 + r.nextInt(4)
-        val faceRight = 42 + r.nextInt(4)
-        rect(faceLeft, 17, faceRight, 43, skin)
-        val hairStyle = r.nextInt(5)
-        when (hairStyle) {
-            0 -> rect(faceLeft - 2, 12, faceRight + 2, 23, hair)
-            1 -> { rect(faceLeft - 3, 13, faceRight + 2, 21, hair); rect(faceLeft - 3, 19, faceLeft + 2, 31, hair) }
-            2 -> { rect(faceLeft - 2, 10, faceRight + 3, 17, hair); rect(faceRight - 3, 15, faceRight + 4, 33, hair) }
-            3 -> { rect(faceLeft - 3, 13, faceRight + 3, 19, hair); rect(faceLeft - 4, 19, faceLeft + 1, 37, hair); rect(faceRight - 1, 20, faceRight + 4, 36, hair) }
-            else -> { rect(faceLeft - 1, 9, faceRight + 1, 18, hair); rect(faceLeft + 4, 11, faceRight - 3, 15, glow) }
-        }
-        val eye = 0xFF20202B.toInt()
-        rect(faceLeft + 4, 28, faceLeft + 6, 30, eye)
-        rect(faceRight - 6, 28, faceRight - 4, 30, eye)
-        rect(faceLeft + 9, 36, faceRight - 8, 37, 0xFF9A4F54.toInt())
-        if (r.nextBoolean()) rect(faceRight - 2, 32, faceRight + 1, 35, glow)
-        // Pixel accessories make the silhouettes less repetitive.
-        if (r.nextBoolean()) rect(12, 25, 17, 35, glow)
-        if (r.nextBoolean()) rect(45, 7, 52, 11, 0xFFFFD77A.toInt())
-        return scalePixels(px)
+    private fun pixelate(source: Bitmap): Bitmap {
+        val square = cropSquare(source)
+        val tiny = Bitmap.createScaledBitmap(square, GRID, GRID, false)
+        return Bitmap.createScaledBitmap(tiny, OUTPUT_SIZE, OUTPUT_SIZE, false)
     }
 
-    private fun makeTrackCover(title: String, artist: String, singer: Bitmap): Bitmap {
-        val seed = (artist + "|" + title).hashCode()
-        val r = Random(seed)
-        val t = title.lowercase()
-        val scene = when {
-            listOf("sea", "ocean", "wave", "water", "blue", "rain").any { t.contains(it) } -> 1
-            listOf("love", "heart", "kiss", "dream", "angel").any { t.contains(it) } -> 2
-            listOf("night", "city", "neon", "street", "light").any { t.contains(it) } -> 3
-            listOf("forest", "tree", "flower", "green", "garden").any { t.contains(it) } -> 4
-            listOf("space", "star", "moon", "galaxy", "universe").any { t.contains(it) } -> 5
-            else -> r.nextInt(6)
-        }
+    /**
+     * Original procedural pixel art. Scene type, palette, skyline and details
+     * are seeded by track metadata, so each track gets a coherent but different scene.
+     */
+    private fun makeCyberpunkLandscape(title: String, artist: String): Bitmap {
+        val r = Random((artist + "|" + title).hashCode())
+        val scene = r.nextInt(10)
         val palettes = arrayOf(
-            intArrayOf(0xFF151D3B.toInt(), 0xFF485A91.toInt(), 0xFFB07AA8.toInt(), 0xFFFFC17A.toInt(), 0xFF273C5A.toInt()),
-            intArrayOf(0xFF092D43.toInt(), 0xFF176B82.toInt(), 0xFF62B9B2.toInt(), 0xFFD9E7D0.toInt(), 0xFF123D56.toInt()),
-            intArrayOf(0xFF342044.toInt(), 0xFF8C456E.toInt(), 0xFFE98C9A.toInt(), 0xFFFFD28A.toInt(), 0xFF482B50.toInt()),
-            intArrayOf(0xFF111B37.toInt(), 0xFF344C78.toInt(), 0xFF8B91B9.toInt(), 0xFFFFB96D.toInt(), 0xFF245A58.toInt()),
-            intArrayOf(0xFF102B28.toInt(), 0xFF286B58.toInt(), 0xFF83B77A.toInt(), 0xFFFFD58A.toInt(), 0xFF153C35.toInt()),
-            intArrayOf(0xFF090D2C.toInt(), 0xFF292B70.toInt(), 0xFF7455A8.toInt(), 0xFFFFD78A.toInt(), 0xFF263F78.toInt())
+            intArrayOf(0xFF080F29.toInt(), 0xFF202B63.toInt(), 0xFF6B4B91.toInt(), 0xFF42E8F5.toInt(), 0xFFFF9A72.toInt()),
+            intArrayOf(0xFF10172B.toInt(), 0xFF263B59.toInt(), 0xFF477D91.toInt(), 0xFF70F0D0.toInt(), 0xFFFFC477.toInt()),
+            intArrayOf(0xFF170F2D.toInt(), 0xFF48245F.toInt(), 0xFF9B477B.toInt(), 0xFFFF65B5.toInt(), 0xFF54DDF0.toInt()),
+            intArrayOf(0xFF071D28.toInt(), 0xFF164C51.toInt(), 0xFF287D70.toInt(), 0xFF8BE0A0.toInt(), 0xFFFFD27A.toInt()),
+            intArrayOf(0xFF080D25.toInt(), 0xFF25265D.toInt(), 0xFF55418A.toInt(), 0xFF9B83FF.toInt(), 0xFF57E6FF.toInt()),
+            intArrayOf(0xFF08243A.toInt(), 0xFF155A73.toInt(), 0xFF328B9B.toInt(), 0xFF8AE5D2.toInt(), 0xFFFFC77D.toInt()),
+            intArrayOf(0xFF191522.toInt(), 0xFF393044.toInt(), 0xFF69516B.toInt(), 0xFFFF8B62.toInt(), 0xFF45DCEB.toInt()),
+            intArrayOf(0xFF24152B.toInt(), 0xFF63334F.toInt(), 0xFFB35A62.toInt(), 0xFFFFC078.toInt(), 0xFF6BE6DB.toInt())
         )
-        val p = palettes[scene]
+        val p = palettes[r.nextInt(palettes.size)]
         val px = IntArray(GRID * GRID)
         for (y in 0 until GRID) for (x in 0 until GRID) {
             px[y * GRID + x] = when {
-                y < 25 -> p[0]
-                y < 39 -> p[1]
-                y < 48 -> p[2]
-                else -> p[4]
+                y < 18 -> p[0]
+                y < 32 -> p[1]
+                y < 46 -> p[2]
+                else -> p[1]
             }
         }
-        fun rect(x1: Int, y1: Int, x2: Int, y2: Int, c: Int) {
-            for (y in y1.coerceIn(0, GRID)..y2.coerceIn(0, GRID)) for (x in x1.coerceIn(0, GRID)..x2.coerceIn(0, GRID)) {
-                if (x in 0 until GRID && y in 0 until GRID) px[y * GRID + x] = c
-            }
+        fun rect(x1: Int, y1: Int, x2: Int, y2: Int, color: Int) {
+            val left = minOf(x1, x2).coerceIn(0, GRID - 1)
+            val right = maxOf(x1, x2).coerceIn(0, GRID - 1)
+            val top = minOf(y1, y2).coerceIn(0, GRID - 1)
+            val bottom = maxOf(y1, y2).coerceIn(0, GRID - 1)
+            for (y in top..bottom) for (x in left..right) px[y * GRID + x] = color
         }
-        // Stars, moon/sun and scene-specific silhouettes.
-        repeat(28) { rect(r.nextInt(1, 63), r.nextInt(1, 29), r.nextInt(2, 64), r.nextInt(2, 30), if (r.nextBoolean()) 0xFFEAF4FF.toInt() else p[3]) }
-        val orbX = 8 + r.nextInt(43)
-        val orbY = 5 + r.nextInt(13)
-        rect(orbX, orbY, orbX + 7, orbY + 7, p[3])
-        when (scene) {
-            0, 3 -> { // layered mountain ranges / neon city
-                repeat(7) { i ->
-                    val x = i * 9 - 2
-                    val w = 5 + r.nextInt(5)
-                    val h = 8 + r.nextInt(20)
-                    rect(x, 43 - h, x + w, 63, if (scene == 3) p[0] else p[1])
-                    if (scene == 3) repeat(3) { j -> rect(x + 1, 46 - h + j * 5, x + 2, 47 - h + j * 5, p[3]) }
-                }
-                repeat(4) { i -> rect(i * 17, 34 + r.nextInt(9), i * 17 + 13, 36 + r.nextInt(9), p[2]) }
-            }
-            1 -> { // ocean, horizon and layered waves
-                rect(0, 37, 63, 63, p[1])
-                repeat(8) { rect(r.nextInt(0, 50), 40 + it * 3, r.nextInt(14, 64), 40 + it * 3, if (it % 2 == 0) p[2] else p[3]) }
-                rect(0, 57, 63, 63, p[4])
-            }
-            2 -> { // dreamy garden and heart-like pixel bloom
-                repeat(9) { rect(it * 7, 42 + r.nextInt(10), it * 7 + 3, 63, p[4]) }
-                rect(27, 28, 30, 34, p[3]); rect(23, 31, 34, 37, p[3])
-                rect(25, 29, 32, 35, 0xFFFF8EAF.toInt())
-            }
-            4 -> { // forest trees
-                repeat(9) {
-                    val x = r.nextInt(0, 63)
-                    rect(x, 30 + r.nextInt(8), x + 2, 63, 0xFF583F3A.toInt())
-                    rect(x - 4, 25 + r.nextInt(8), x + 6, 42, p[4])
-                    rect(x - 2, 21 + r.nextInt(7), x + 4, 32, p[2])
-                }
-            }
-            else -> { // space / orbit
-                repeat(4) {
-                    val x = r.nextInt(5, 58); val y = r.nextInt(8, 42)
-                    rect(x, y, x + 5, y + 5, p[2])
-                    rect(x + 1, y + 1, x + 4, y + 4, p[3])
-                }
-                rect(0, 53, 63, 63, p[4])
-            }
+        // Moon, stars and distant atmospheric lights.
+        val orbX = 7 + r.nextInt(45)
+        val orbY = 4 + r.nextInt(12)
+        val orbSize = 5 + r.nextInt(8)
+        rect(orbX, orbY, orbX + orbSize, orbY + orbSize, p[3])
+        repeat(34) {
+            val x = r.nextInt(GRID)
+            val y = r.nextInt(3, 31)
+            rect(x, y, x + r.nextInt(0, 2), y, if (r.nextBoolean()) 0xFFEAFBFF.toInt() else p[4])
         }
-        // Each cover includes its singer identity as a small pixel portrait cameo.
-        val tiny = Bitmap.createScaledBitmap(singer, 24, 24, false)
-        val sceneBitmap = scalePixels(px)
-        val canvas = Canvas(sceneBitmap)
-        val paint = Paint().apply { isFilterBitmap = false }
-        canvas.drawRect(37f, 37f, 64f, 64f, Paint().apply { color = 0xFF080B13.toInt() })
-        canvas.drawBitmap(tiny, null, Rect(39, 39, 62, 62), paint)
-        // Song-specific graphic stamp, different geometry on every track.
-        val stamp = Paint().apply { color = p[3] }
-        when (r.nextInt(4)) {
-            0 -> canvas.drawRect(5f, 53f, 15f, 56f, stamp)
-            1 -> canvas.drawRect(8f, 48f, 11f, 60f, stamp)
-            2 -> { canvas.drawRect(6f, 52f, 18f, 55f, stamp); canvas.drawRect(10f, 48f, 14f, 59f, stamp) }
-            else -> canvas.drawRect(5f, 50f, 18f, 58f, stamp)
-        }
-        return Bitmap.createScaledBitmap(sceneBitmap, OUTPUT_SIZE, OUTPUT_SIZE, false)
-    }
 
-    private fun scalePixels(pixels: IntArray): Bitmap {
-        val tiny = Bitmap.createBitmap(pixels, GRID, GRID, Bitmap.Config.ARGB_8888)
-        return Bitmap.createScaledBitmap(tiny, GRID, GRID, false)
+        when (scene) {
+            0, 1, 2, 9 -> {
+                // Distinct neon skyline silhouettes, with elevated transit in scene 1.
+                var x = -2
+                while (x < GRID) {
+                    val width = r.nextInt(5, 12)
+                    val top = r.nextInt(if (scene == 2) 27 else 20, 43)
+                    rect(x, top, x + width - 1, 63, p[0])
+                    if (r.nextBoolean()) rect(x + 1, top - 3, x + width - 2, top + 1, p[1])
+                    for (wy in (top + 4)..59 step 5) for (wx in (x + 1)..(x + width - 2) step 3) {
+                        if (r.nextInt(100) < 62) rect(wx, wy, wx + 1, wy + 1, if (r.nextBoolean()) p[3] else p[4])
+                    }
+                    x += width
+                }
+                if (scene == 1 || scene == 9) {
+                    rect(0, 35, 63, 37, p[3])
+                    rect(8, 32, 10, 40, p[4]); rect(48, 32, 50, 40, p[4])
+                    rect(27, 29, 37, 30, p[4])
+                }
+                if (scene == 2) {
+                    // Rainy neon street perspective.
+                    repeat(14) { i -> rect(3 + i * 4, 46, 4 + i * 4, 63, if (i % 2 == 0) p[3] else p[4]) }
+                    rect(0, 44, 63, 45, p[2])
+                }
+            }
+            3, 8 -> {
+                // Vertical forest / bioluminescent eco towers.
+                repeat(7) { i ->
+                    val x = i * 10 - 3
+                    val h = r.nextInt(17, 34)
+                    rect(x + 3, 63 - h, x + 6, 63, p[0])
+                    repeat(3) { branch ->
+                        val y = 63 - h + branch * 8
+                        rect(x - 2 - branch, y, x + 11 + branch, y + 4, if (scene == 8) p[3] else p[2])
+                        rect(x + 1, y - 3, x + 8, y + 1, p[4])
+                    }
+                }
+                rect(0, 59, 63, 63, p[0])
+            }
+            4 -> {
+                // Orbital city / moon base.
+                rect(0, 45, 63, 63, p[0])
+                repeat(5) { i ->
+                    val x = i * 13
+                    rect(x, 35 - r.nextInt(8), x + 8, 52, p[2])
+                    rect(x + 2, 31 - r.nextInt(8), x + 6, 37, p[3])
+                    rect(x + 3, 43, x + 5, 47, p[4])
+                }
+                rect(0, 53, 63, 55, p[3])
+            }
+            5 -> {
+                // Coastal megacity with layered water reflections.
+                rect(0, 36, 63, 63, p[1])
+                repeat(6) { i ->
+                    val x = i * 11
+                    rect(x, 25 + r.nextInt(10), x + 7, 40, p[0])
+                    rect(x + 2, 28, x + 4, 31, p[3])
+                }
+                repeat(12) { i ->
+                    val y = 42 + i
+                    val x = r.nextInt(0, 48)
+                    rect(x, y, x + r.nextInt(5, 16), y, if (i % 2 == 0) p[3] else p[4])
+                }
+            }
+            6 -> {
+                // Industrial refinery and glowing cooling stacks.
+                rect(0, 49, 63, 63, p[0])
+                repeat(5) { i ->
+                    val x = i * 13
+                    val h = r.nextInt(15, 27)
+                    rect(x, 63 - h, x + 7, 63, p[1])
+                    rect(x + 2, 59 - h, x + 5, 61 - h, p[3])
+                    rect(x + 3, 56 - h, x + 4, 58 - h, p[4])
+                }
+                rect(0, 48, 63, 50, p[4])
+            }
+            7 -> {
+                // Desert cyberpunk outpost under a giant neon sun.
+                rect(0, 42, 63, 63, p[2])
+                rect(0, 52, 63, 63, p[1])
+                repeat(5) { i ->
+                    val x = i * 14 - 2
+                    rect(x, 37 + r.nextInt(8), x + 9, 55, p[0])
+                    rect(x + 2, 40, x + 6, 42, p[3])
+                }
+                repeat(7) { i -> rect(i * 10, 58 + r.nextInt(4), i * 10 + 5, 59 + r.nextInt(4), p[4]) }
+            }
+        }
+
+        // Foreground framing, plus a small per-track neon signature.
+        rect(0, 61, 63, 63, 0xFF070B16.toInt())
+        val markerX = 4 + r.nextInt(48)
+        rect(markerX, 55, markerX + 5, 56, p[3])
+        rect(markerX + 2, 53, markerX + 3, 58, p[4])
+        val tiny = Bitmap.createBitmap(px, GRID, GRID, Bitmap.Config.ARGB_8888)
+        return Bitmap.createScaledBitmap(tiny, OUTPUT_SIZE, OUTPUT_SIZE, false)
     }
 
     private fun trimCache(dir: File) {
