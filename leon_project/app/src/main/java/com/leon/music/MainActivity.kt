@@ -531,7 +531,7 @@ private fun FullNowPlayingDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onDismiss) { Icon(Icons.Default.KeyboardArrowDown, "Close player", tint = LeonText) }
                 Text("LEON AUDIO", color = LeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
-                Icon(Icons.Default.GraphicEq, null, tint = LeonViolet)
+                AnimatedEqualizer()
             }
             Spacer(Modifier.height(18.dp))
             AlbumArt(artworkUri, Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
@@ -559,6 +559,28 @@ private fun FullNowPlayingDialog(
                 IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", tint = LeonText, modifier = Modifier.size(36.dp)) }
                 IconButton(onClick = onRepeat) { Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (repeatMode != Player.REPEAT_MODE_OFF) LeonCyan else LeonMuted) }
             }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedEqualizer() {
+    val transition = rememberInfiniteTransition(label = "equalizer-flow")
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (index in 0..4) {
+            val height by transition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 520 + index * 95, delayMillis = index * 75),
+                    repeatMode = AnimationRepeatMode.Reverse
+                ),
+                label = "equalizer-bar-$index"
+            )
+            Box(
+                Modifier.width(3.dp).height((8f + 20f * height).dp)
+                    .background(if (index % 2 == 0) LeonCyan else LeonViolet, RoundedCornerShape(3.dp))
+            )
         }
     }
 }
