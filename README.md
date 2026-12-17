@@ -6,6 +6,8 @@
 
 **Your music. Your space. Your sound.**
 
+> **LEON is a local/offline MP3 music player for Android.** It plays audio files already stored on your phone. It is not a music streaming or song-downloading app.
+
 A personal Android music player with a clean neon interface, local music library, playlists and custom backgrounds.
 
 [![Latest Release](https://img.shields.io/badge/Release-V1.2-43E8F5?style=for-the-badge&labelColor=080B13)](https://github.com/Chunjian0/LEON-Music-Player/releases/latest)
