@@ -1,55 +1,71 @@
+<div align="center">
+
+<img src="assets/leon-logo.svg" width="150" alt="LEON Music Player logo">
+
 # LEON Music Player
 
-<p align="center">
-  <strong>LEON</strong><br/>
-  <em>A personal music interface.</em>
-</p>
+**Your music. Your space. Your sound.**
 
-A clean, cyberpunk-inspired Android music player for your own music library. LEON combines a dark neon interface with practical playback controls, personalisation, and playlist management.
+A personal Android music player with a clean neon interface, local music library, playlists and custom backgrounds.
 
-## Download LEON V1.2
+[![Latest Release](https://img.shields.io/badge/Release-V1.2-43E8F5?style=for-the-badge&labelColor=080B13)](https://github.com/Chunjian0/LEON-Music-Player/releases/latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-43E8F5?style=for-the-badge&labelColor=080B13)](#compatibility)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-B49AFF?style=for-the-badge&labelColor=080B13)](#build-from-source)
 
-**The latest release features a cleaner, more recognisable launcher icon while keeping LEON's original neon colours.**
+### <a href="https://github.com/Chunjian0/LEON-Music-Player/releases/latest/download/LEON-v1.2.apk">⬇ Download LEON V1.2 APK</a>
 
-- **[Download LEON V1.2 APK](https://github.com/Chunjian0/LEON-Music-Player/releases/latest/download/LEON-v1.2.apk)**
-- [View all GitHub Releases](https://github.com/Chunjian0/LEON-Music-Player/releases)
+</div>
 
-Download the APK to your Android phone, open it, and approve installation from your browser or file manager if Android asks. This is a direct GitHub download; Google Play is not required.
+---
 
-> Android may show an installation warning because this APK is distributed directly rather than through Google Play. The GitHub Release is the official download source for this project.
+## What's LEON?
+
+LEON is an offline-first music player for Android. It focuses on your own audio library and gives it a personalised, dark neon listening space. No account or online music catalogue is required.
 
 ## Features
 
-- **Your local music library** — scan and play audio stored on your Android device.
-- **Playback controls** — play/pause, previous/next, seek, shuffle, and repeat.
-- **Search** — find tracks by title, artist, or album.
-- **Favourites** — save favourite tracks between sessions.
-- **Playlists** — create playlists, add or remove songs, and browse them in translucent horizontal cards that keep your custom wallpaper visible.
-- **Now Playing** — dedicated full-screen player with animated visual details.
-- **Personal backgrounds** — choose an image from your device and change the app wallpaper.
-- **Custom player interface** — translucent panels and a dark neon LEON theme.
-- **Android media integration** — playback notification and lock-screen media controls.
+| Feature | Description |
+|---|---|
+| 🎵 Local music library | Scan and play audio stored on your Android device. |
+| ▶️ Playback | Play/pause, previous/next, seek, shuffle and repeat. |
+| 🔎 Search | Find tracks by title, artist or album. |
+| 💙 Favourites | Keep favourite tracks saved between sessions. |
+| 📂 Playlists | Create playlists, add or remove songs, and browse translucent playlist cards. |
+| ✨ Now Playing | Full-screen player with animated visual details. |
+| 🖼️ Custom backgrounds | Choose your own image and personalise the player. |
+| 📱 Android media controls | Playback notification and lock-screen controls. |
+
+## Screenshots
+
+_Add screenshots here when ready._
+
+## Download & install
+
+1. Open the **[LEON V1.2 release page](https://github.com/Chunjian0/LEON-Music-Player/releases/tag/v1.2)**.
+2. Download **LEON-v1.2.apk**.
+3. Open the APK on your Android phone and approve installation if Android asks.
+
+> Android may display a warning for apps installed outside Google Play. Only download the APK from this repository's Releases page.
 
 ## Compatibility
 
 - Android 8.0 (API 26) or newer.
-- Requires permission to access your device's audio library.
-- Designed for phones; interface adapts to available screen space.
+- Requires permission to access audio files on your device.
+- Designed for Android phones.
 
 ## Privacy
 
-LEON is designed around music stored on your device. It does not require an account. Your selected wallpaper and music preferences are stored locally by the app. The player does not need an online music catalogue to play your local tracks.
-
-## Project structure
-
-The Android Studio project is in `leon_project/`.
+- No account required.
+- Music playback uses audio stored on your device.
+- Wallpaper and player preferences are stored locally.
+- No online music catalogue is needed for playback.
 
 ## Build from source
 
-Requirements:
+**Requirements**
 - JDK 17
 - Android SDK 35
-- Gradle 8.9 (the GitHub Actions workflow sets this up automatically)
+- Gradle 8.9
 
 Build a debug APK:
 
@@ -58,16 +74,25 @@ cd leon_project
 gradle --no-daemon assembleDebug
 ```
 
-The APK is generated at:
+Output:
 
 `app/build/outputs/apk/debug/app-debug.apk`
 
-## Versioning
+## Version
 
-- **Public release:** LEON V1.2
-- Android `versionCode`: 13, so existing installations can update to this build.
-- Future public updates will use V1.3, V1.4, and so on.
+- Current release: **LEON V1.2**
+- Android version code: **13**
+- V1.2 includes the centred light-cyan launcher logo refresh.
+- The V1.2 release is the latest release; future feature updates will use V1.3 or later.
 
 ## Feedback
 
-Found a bug or have an idea? Please open an issue in the [GitHub repository](https://github.com/Chunjian0/LEON-Music-Player/issues).
+Found a bug or have an idea? [Open an issue](https://github.com/Chunjian0/LEON-Music-Player/issues).
+
+---
+
+<div align="center">
+
+**LEON Music Player · Made for your own music library**
+
+</div>
