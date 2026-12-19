@@ -696,7 +696,7 @@ private fun FullNowPlayingDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onDismiss) { Icon(Icons.Default.KeyboardArrowDown, "Close player", tint = LeonText) }
                 Text("LEON AUDIO", color = LeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
-                AnimatedEqualizer(playing && !lowPowerMode)
+                AnimatedEqualizer(playing)
             }
             Spacer(Modifier.height(18.dp))
             AlbumArt(artworkUri, Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
