@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.util.LruCache
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.media3.common.MediaItem
@@ -80,6 +81,13 @@ private val LeonCyan = Color(0xFF43E8F5)
 private val LeonViolet = Color(0xFFB49AFF)
 private val LeonText = Color(0xFFEAF4FF)
 private val LeonMuted = Color(0xFF91A2B8)
+
+// Keep decoded album artwork small and reuse it between recompositions/tracks.
+private object ArtworkBitmapCache {
+    private val cache = LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024)
+    fun get(key: String): android.graphics.Bitmap? = cache.get(key)
+    fun put(key: String, bitmap: android.graphics.Bitmap) { cache.put(key, bitmap) }
+}
 
 class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
@@ -173,9 +181,18 @@ class MainActivity : ComponentActivity() {
         val p = controller
         if (p == null) { status = "Player is connecting. Tap the track again in a moment."; return }
         val items = tracks.map { t ->
-            MediaItem.Builder().setUri(t.uri).setMediaId(t.id.toString()).setMediaMetadata(
-                MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist).setAlbumTitle(t.album).setArtworkUri(t.artwork).build()
-            ).build()
+            // Only attach a MediaStore album-art URI when this track has a valid album ID.
+            // A missing artwork URI must stay missing instead of inheriting stale session art.
+            val metadata = MediaMetadata.Builder()
+                .setTitle(t.title)
+                .setArtist(t.artist)
+                .setAlbumTitle(t.album)
+            if (t.albumId > 0L) metadata.setArtworkUri(t.artwork)
+            MediaItem.Builder()
+                .setUri(t.uri)
+                .setMediaId(t.id.toString())
+                .setMediaMetadata(metadata.build())
+                .build()
         }
         // LEON starts in automatic shuffle mode by default. The choice is remembered.
         p.shuffleModeEnabled = prefs.getBoolean("shuffle_enabled", true)
@@ -531,7 +548,7 @@ private fun PlayerPanel(
     val metadata = player?.mediaMetadata
     val shownTitle = metadata?.title?.toString()?.takeIf { it.isNotBlank() } ?: title
     val shownArtist = metadata?.artist?.toString()?.takeIf { it.isNotBlank() } ?: artist
-    val shownArt = metadata?.artworkUri ?: artwork
+    val shownArt = metadata?.artworkUri
     val actualDuration = (player?.duration?.takeIf { it > 0 } ?: duration).coerceAtLeast(0L)
     val actualPosition = position.coerceIn(0L, actualDuration.coerceAtLeast(0L))
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).background(Color(0x990A111D), RoundedCornerShape(20.dp)).border(1.dp, Color(0x7743E8F5), RoundedCornerShape(20.dp)).padding(13.dp)) {
@@ -751,14 +768,23 @@ private fun AnimatedEqualizer() {
 @Composable
 private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier, title: String = "", artist: String = "") {
     val context = LocalContext.current
-    val artworkKey = "$artist|$title"
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, artworkKey, uri) {
+    val artworkKey = uri?.toString().orEmpty()
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, artworkKey) {
+        // Clear immediately on every track change so the previous song's cover cannot flash.
+        value = null
         value = withContext(Dispatchers.IO) {
-            try {
-                if (uri != null) context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } else null
-            } catch (_: Exception) {
-                try { if (uri != null) context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } else null }
-                catch (_: Exception) { null }
+            if (uri == null) null else {
+                ArtworkBitmapCache.get(artworkKey) ?: runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
+                        val sample = maxOf(1, minOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1) / 512)
+                        context.contentResolver.openInputStream(uri)?.use { imageStream ->
+                            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                            android.graphics.BitmapFactory.decodeStream(imageStream, null, options)
+                        }
+                    }
+                }.getOrNull()?.also { ArtworkBitmapCache.put(artworkKey, it) }
             }
         }
     }
