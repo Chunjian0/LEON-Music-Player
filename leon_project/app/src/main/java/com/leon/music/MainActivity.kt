@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.graphics.ImageDecoder
+import android.graphics.BitmapFactory
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -134,6 +135,8 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("leon_player", MODE_PRIVATE) }
     private val scanHandler = Handler(Looper.getMainLooper())
     private var playRequestId = 0L
+    // Cache lock-screen cover validation per album; this does not affect in-app artwork loading.
+    private val lockScreenArtworkAvailability = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
     private val scanRunnable = Runnable { scanMusic() }
     private val audioObserver = object : ContentObserver(scanHandler) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
@@ -222,21 +225,21 @@ class MainActivity : ComponentActivity() {
         if (index !in snapshot.indices) return
         val requestId = ++playRequestId
 
-        // Build the full queue away from the UI thread. Large libraries should not
-        // freeze the interface briefly whenever the user starts a different track.
+        // Build the full queue off the UI thread. Validate lock-screen artwork
+        // independently: a non-zero albumId does not guarantee that a readable
+        // album image actually exists on this device.
         lifecycleScope.launch {
-            val items = withContext(Dispatchers.Default) {
+            val items = withContext(Dispatchers.IO) {
                 snapshot.map { t ->
                     val metadata = MediaMetadata.Builder()
                         .setTitle(t.title)
                         .setArtist(t.artist)
                         .setAlbumTitle(t.album)
-                    // Keep the in-app artwork URI intact. Tracks with no local
-                    // cover get explicit LEON artwork bytes so Android cannot retain
-                    // the previous song's lock-screen image.
-                    if (t.albumId > 0L) {
+                    if (hasReadableLockScreenArtwork(t)) {
                         metadata.setArtworkUri(t.artwork)
                     } else {
+                        // Always provide a fresh, explicit image for tracks without
+                        // a readable cover so Android cannot keep the previous song's art.
                         metadata.setArtworkData(LockScreenFallbackArtwork.bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                     }
                     MediaItem.Builder()
@@ -252,6 +255,23 @@ class MainActivity : ComponentActivity() {
             p.setMediaItems(items, index, 0L)
             p.prepare()
             p.play()
+        }
+    }
+
+    // This check is only used to choose the Android MediaSession/lock-screen image.
+    // The app UI continues to load artwork directly from Track.artwork as before.
+    private fun hasReadableLockScreenArtwork(track: Track): Boolean {
+        if (track.albumId <= 0L) return false
+        return lockScreenArtworkAvailability.computeIfAbsent(track.albumId) {
+            try {
+                contentResolver.openInputStream(track.artwork)?.use { input ->
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeStream(input, null, bounds)
+                    bounds.outWidth > 0 && bounds.outHeight > 0
+                } ?: false
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 
