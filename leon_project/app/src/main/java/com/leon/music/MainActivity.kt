@@ -7,6 +7,11 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -47,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -87,6 +93,30 @@ private val LeonText = Color(0xFFEAF4FF)
 private val LeonMuted = Color(0xFF91A2B8)
 
 // Keep decoded album artwork small and reuse it between recompositions/tracks.
+private object LockScreenFallbackArtwork {
+    val bytes: ByteArray by lazy {
+        val bitmap = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.rgb(8, 11, 19))
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val bars = listOf(
+            android.graphics.RectF(145f, 205f, 185f, 315f),
+            android.graphics.RectF(205f, 155f, 245f, 355f),
+            android.graphics.RectF(265f, 225f, 305f, 295f),
+            android.graphics.RectF(325f, 185f, 365f, 335f)
+        )
+        bars.forEachIndexed { index, rect ->
+            paint.color = if (index % 2 == 0) android.graphics.Color.rgb(67, 232, 245) else android.graphics.Color.rgb(180, 154, 255)
+            canvas.drawRoundRect(rect, 18f, 18f, paint)
+        }
+        java.io.ByteArrayOutputStream().use { output ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+            bitmap.recycle()
+            output.toByteArray()
+        }
+    }
+}
+
 private object ArtworkBitmapCache {
     private val cache = object : LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
@@ -201,9 +231,14 @@ class MainActivity : ComponentActivity() {
                         .setTitle(t.title)
                         .setArtist(t.artist)
                         .setAlbumTitle(t.album)
-                    // This is only a candidate URI. PlaybackService validates it
-                    // asynchronously before exposing it to Android's lock screen.
-                    if (t.albumId > 0L) metadata.setArtworkUri(t.artwork)
+                    // Keep the in-app artwork URI intact. Tracks with no local
+                    // cover get explicit LEON artwork bytes so Android cannot retain
+                    // the previous song's lock-screen image.
+                    if (t.albumId > 0L) {
+                        metadata.setArtworkUri(t.artwork)
+                    } else {
+                        metadata.setArtworkData(LockScreenFallbackArtwork.bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                    }
                     MediaItem.Builder()
                         .setUri(t.uri)
                         .setMediaId(t.id.toString())
@@ -641,11 +676,17 @@ private fun FullNowPlayingDialog(
     val context = LocalContext.current
     val powerManager = context.getSystemService(PowerManager::class.java)
     val lowPowerMode = powerManager?.isPowerSaveMode == true
-    val artworkScale by animateFloatAsState(
-        targetValue = if (playing && !lowPowerMode) 1.015f else 1f,
-        animationSpec = if (playing && !lowPowerMode) infiniteRepeatable(animation = tween(2600), repeatMode = AnimationRepeatMode.Reverse) else tween(180),
-        label = "artwork-breathe"
-    )
+    val artworkScale = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(playing, lowPowerMode) {
+        if (playing && !lowPowerMode) {
+            while (true) {
+                artworkScale.animateTo(1.015f, animationSpec = tween(1300))
+                artworkScale.animateTo(0.985f, animationSpec = tween(1300))
+            }
+        } else {
+            artworkScale.animateTo(1f, animationSpec = tween(180))
+        }
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(LeonBg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -659,8 +700,8 @@ private fun FullNowPlayingDialog(
             }
             Spacer(Modifier.height(18.dp))
             AlbumArt(artworkUri, Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
-                scaleX = artworkScale
-                scaleY = artworkScale
+                scaleX = artworkScale.value
+                scaleY = artworkScale.value
             }, shownTitle, shownArtist)
             Spacer(Modifier.height(24.dp))
             // Keep the title area fixed at two lines. Each line can scroll horizontally
@@ -803,28 +844,50 @@ private fun AnimatedEqualizer(animate: Boolean) {
 private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier, title: String = "", artist: String = "") {
     val context = LocalContext.current
     val artworkKey = uri?.toString().orEmpty()
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, artworkKey) {
-        // Clear immediately on every track change so the previous song's cover cannot flash.
+    val artworkDrawable by produceState<Drawable?>(initialValue = null, artworkKey) {
+        // Clear the previous track immediately, then decode off the UI thread.
         value = null
         value = withContext(Dispatchers.IO) {
-            if (uri == null) null else {
-                ArtworkBitmapCache.get(artworkKey) ?: runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
-                        val sample = maxOf(1, minOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1) / 512)
-                        context.contentResolver.openInputStream(uri)?.use { imageStream ->
-                            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-                            android.graphics.BitmapFactory.decodeStream(imageStream, null, options)
-                        }
-                    }
-                }.getOrNull()?.also { ArtworkBitmapCache.put(artworkKey, it) }
-            }
+            if (uri == null) null else runCatching {
+                if (Build.VERSION.SDK_INT >= 28) {
+                    // ImageDecoder preserves animated GIF/WebP album covers when present.
+                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(context.contentResolver, uri))
+                } else {
+                    val bitmap = ArtworkBitmapCache.get(artworkKey) ?: context.contentResolver.openInputStream(uri)?.use {
+                        android.graphics.BitmapFactory.decodeStream(it)
+                    }?.also { ArtworkBitmapCache.put(artworkKey, it) }
+                    bitmap?.let { BitmapDrawable(context.resources, it) }
+                }
+            }.getOrNull()
         }
     }
+
+    DisposableEffect(artworkDrawable) {
+        onDispose { (artworkDrawable as? AnimatedImageDrawable)?.stop() }
+    }
+
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF193344)), contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Icon(Icons.Default.GraphicEq, null, tint = LeonCyan, modifier = Modifier.size(26.dp))
+        if (artworkDrawable != null) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    ImageView(viewContext).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setImageDrawable(artworkDrawable)
+                        (artworkDrawable as? AnimatedImageDrawable)?.start()
+                    }
+                },
+                update = { imageView ->
+                    if (imageView.drawable !== artworkDrawable) {
+                        (imageView.drawable as? AnimatedImageDrawable)?.stop()
+                        imageView.setImageDrawable(artworkDrawable)
+                        (artworkDrawable as? AnimatedImageDrawable)?.start()
+                    }
+                }
+            )
+        } else {
+            Icon(Icons.Default.GraphicEq, null, tint = LeonCyan, modifier = Modifier.size(26.dp))
+        }
     }
 }
 
