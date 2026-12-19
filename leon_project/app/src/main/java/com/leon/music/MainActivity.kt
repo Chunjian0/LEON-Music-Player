@@ -46,6 +46,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -606,51 +609,96 @@ private fun FullNowPlayingDialog(
                 scaleY = artworkScale
             }, shownTitle, shownArtist)
             Spacer(Modifier.height(24.dp))
-            // Keep a fixed two-line title window. Longer titles gently scroll vertically
-            // inside this window, revealing every wrapped line without moving player controls.
-            val titleScrollState = rememberScrollState()
-            LaunchedEffect(shownTitle) {
-                titleScrollState.scrollTo(0)
-                while (true) {
-                    delay(1800)
-                    val overflow = titleScrollState.maxValue
-                    if (overflow > 0) {
-                        titleScrollState.animateScrollTo(overflow, animationSpec = tween(durationMillis = 1600))
-                        delay(1400)
-                        titleScrollState.animateScrollTo(0, animationSpec = tween(durationMillis = 900))
-                    } else {
-                        delay(1200)
+            // Keep the title area fixed at two lines. Each line can scroll horizontally
+            // when its text exceeds the available width; pausing playback cancels the
+            // animation without resetting either scroll position.
+            val titleMeasurer = rememberTextMeasurer()
+            val titleStyle = TextStyle(color = LeonText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(58.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val maxWidthPx = with(density) { maxWidth.roundToPx() }
+                val firstLineLayout = remember(shownTitle, maxWidthPx) {
+                    titleMeasurer.measure(
+                        text = shownTitle,
+                        style = titleStyle,
+                        constraints = Constraints(maxWidth = maxWidthPx),
+                        maxLines = 1,
+                        softWrap = true,
+                        overflow = TextOverflow.Clip
+                    )
+                }
+                val firstLineEnd = firstLineLayout.getLineEnd(0, visibleEnd = true).coerceIn(0, shownTitle.length)
+                val firstLine = shownTitle.substring(0, firstLineEnd).trim()
+                val secondLine = shownTitle.substring(firstLineEnd).trim()
+                val firstLineScroll = rememberScrollState()
+                val secondLineScroll = rememberScrollState()
+
+                LaunchedEffect(shownTitle, playing, firstLine) {
+                    if (playing) {
+                        while (true) {
+                            delay(2500)
+                            val overflow = firstLineScroll.maxValue
+                            if (overflow > 0) {
+                                firstLineScroll.animateScrollTo(overflow, animationSpec = tween(durationMillis = 9000))
+                                delay(1500)
+                                firstLineScroll.animateScrollTo(0, animationSpec = tween(durationMillis = 5500))
+                            } else {
+                                delay(1000)
+                            }
+                        }
+                    }
+                }
+                LaunchedEffect(shownTitle, playing, secondLine) {
+                    if (playing) {
+                        while (true) {
+                            delay(2500)
+                            val overflow = secondLineScroll.maxValue
+                            if (overflow > 0) {
+                                secondLineScroll.animateScrollTo(overflow, animationSpec = tween(durationMillis = 9000))
+                                delay(1500)
+                                secondLineScroll.animateScrollTo(0, animationSpec = tween(durationMillis = 5500))
+                            } else {
+                                delay(1000)
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).horizontalScroll(firstLineScroll),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(firstLine, color = LeonText, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, softWrap = false, style = titleStyle)
+                    }
+                    if (secondLine.isNotBlank()) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).horizontalScroll(secondLineScroll),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(secondLine, color = LeonText, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, softWrap = false, style = titleStyle)
+                        }
                     }
                 }
             }
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(4.dp))
-                        .verticalScroll(titleScrollState),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Text(
-                        shownTitle,
-                        color = LeonText,
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        softWrap = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Text(
-                    shownArtist,
-                    color = LeonMuted,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                    softWrap = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                )
-            }
+            Text(
+                shownArtist,
+                color = LeonMuted,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
             Spacer(Modifier.height(18.dp))
             Slider(value = position.coerceIn(0L, duration.coerceAtLeast(1L)).toFloat(),
                 onValueChange = { onSeek(it.toLong()) }, valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
