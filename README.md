@@ -10,11 +10,11 @@
 
 A personal Android music player with a clean neon interface, local music library, playlists and custom backgrounds.
 
-[![Latest Release](https://img.shields.io/badge/Release-V1.2-43E8F5?style=for-the-badge&labelColor=080B13)](https://github.com/Chunjian0/LEON-Music-Player/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-V1.3-43E8F5?style=for-the-badge&labelColor=080B13)](https://github.com/Chunjian0/LEON-Music-Player/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-43E8F5?style=for-the-badge&labelColor=080B13)](#compatibility)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-B49AFF?style=for-the-badge&labelColor=080B13)](#build-from-source)
 
-### <a href="https://github.com/Chunjian0/LEON-Music-Player/releases/latest/download/LEON-v1.2.apk">⬇ Download LEON V1.2 APK</a>
+### <a href="https://github.com/Chunjian0/LEON-Music-Player/releases/latest/download/LEON-v1.3.apk">⬇ Download LEON V1.3 APK</a>
 
 </div>
 
@@ -43,8 +43,8 @@ _Add screenshots here when ready._
 
 ## Download & install
 
-1. Open the **[LEON V1.2 release page](https://github.com/Chunjian0/LEON-Music-Player/releases/tag/v1.2)**.
-2. Download **LEON-v1.2.apk**.
+1. Open the **[LEON V1.3 release page](https://github.com/Chunjian0/LEON-Music-Player/releases/tag/v1.3)**.
+2. Download **LEON-v1.3.apk**.
 3. Open the APK on your Android phone and approve installation if Android asks.
 
 > Android may display a warning for apps installed outside Google Play. Only download the APK from this repository's Releases page.
@@ -82,12 +82,12 @@ Output:
 
 ## Version
 
-- Current release: **LEON V1.2**
-- Android version code: **13**
-- V1.2 includes the centred light-cyan launcher logo refresh.
-- Long song titles in the lower Now Playing panel slowly scroll after a short pause, making the full title readable without rushing.
-- The expanded Now Playing screen wraps long song titles and artist names onto additional centred lines instead of cutting them off.
-- The V1.2 release is the latest release; future feature updates will use V1.3 or later.
+- Current release: **LEON V1.3**
+- Android version code: **14**
+- V1.3 refines the expanded Now Playing title area with a fixed two-line layout and very slow horizontal scrolling for overflow. Scrolling pauses with playback and resumes from the same position; artist names stay on one line with ellipsis.
+- The compact Now Playing panel remains unchanged.
+- The expanded Now Playing screen shows long song titles in a fixed two-line area, with very slow horizontal scrolling when needed. Artist names remain on one line and use an ellipsis when too long.
+- The V1.3 release is the latest release; future feature updates will use V1.3 or later.
 
 ## Feedback
 
