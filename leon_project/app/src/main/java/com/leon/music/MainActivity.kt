@@ -84,7 +84,9 @@ private val LeonMuted = Color(0xFF91A2B8)
 
 // Keep decoded album artwork small and reuse it between recompositions/tracks.
 private object ArtworkBitmapCache {
-    private val cache = LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024)
+    private val cache = object : LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
+    }
     fun get(key: String): android.graphics.Bitmap? = cache.get(key)
     fun put(key: String, bitmap: android.graphics.Bitmap) { cache.put(key, bitmap) }
 }
@@ -480,7 +482,7 @@ private fun LeonPlayerScreen(
     if (nowPlayingOpen) {
         FullNowPlayingDialog(player, playing, shownTitle = player?.mediaMetadata?.title?.toString() ?: currentTitle,
             shownArtist = player?.mediaMetadata?.artist?.toString() ?: currentArtist,
-            artworkUri = player?.mediaMetadata?.artworkUri ?: currentArtwork,
+            artworkUri = player?.mediaMetadata?.artworkUri,
             position = position, duration = duration, repeatMode = repeatMode, shuffle = shuffle,
             onDismiss = { nowPlayingOpen = false },
             onTogglePlay = startOrResumePlayback,
