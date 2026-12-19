@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -605,8 +606,29 @@ private fun FullNowPlayingDialog(
                 scaleY = artworkScale
             }, shownTitle, shownArtist)
             Spacer(Modifier.height(24.dp))
-            Text(shownTitle, color = LeonText, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(shownArtist, color = LeonMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+            // Keep complete track metadata readable: wrap long titles and artist names
+            // instead of truncating them. The surrounding dialog remains vertically scrollable.
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    shownTitle,
+                    color = LeonText,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    softWrap = true
+                )
+                Text(
+                    shownArtist,
+                    color = LeonMuted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    softWrap = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
+            }
             Spacer(Modifier.height(18.dp))
             Slider(value = position.coerceIn(0L, duration.coerceAtLeast(1L)).toFloat(),
                 onValueChange = { onSeek(it.toLong()) }, valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
