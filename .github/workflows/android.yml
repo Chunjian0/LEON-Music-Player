@@ -46,6 +46,6 @@ jobs:
             gh release create v1.3 LEON-v1.3.apk \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
-              --title "LEON V1.3 — Now Playing Title Experience" \
-              --notes "LEON V1.3 improves the expanded Now Playing title display with a fixed two-line layout, very slow horizontal scrolling for long titles, pause-aware animation, and a single-line artist label. The compact player remains unchanged."
+              --title "LEON V1.3 — Now Playing Title Experience & UI Polish" \
+              --notes "LEON V1.3 improves the expanded Now Playing title display with a fixed two-line layout, very slow horizontal scrolling for long titles, pause-aware animation, and a single-line artist label. The compact player remains unchanged. Both title lines are centred when they fit and scroll smoothly only when they overflow."
           fi
