@@ -18,6 +18,14 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    // Keep the foreground media session alive when the user swipes LEON from Recents.
+    // Android's media notification remains the playback surface while audio is active.
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        if (mediaSession?.player?.isPlaying != true) {
+            stopSelf()
+        }
+    }
+
     override fun onDestroy() {
         mediaSession?.let { session ->
             session.player.release()
