@@ -84,11 +84,11 @@ Output:
 ## Version
 
 - Current release: **LEON V1.3**
-- Android version code: **16**
+- Android version code: **17**
 - V1.3 refines the expanded Now Playing title area with a fixed two-line layout and very slow horizontal scrolling for overflow. Scrolling pauses with playback and resumes from the same position; artist names stay on one line with ellipsis.
 - The compact Now Playing panel remains unchanged.
-- App artwork and Android lock-screen artwork are handled separately: LEON keeps showing each song's local album cover inside the app, while the lock screen receives a fresh LEON fallback tile whenever a track has no readable cover. Album images are decoded at a smaller size and cached to reduce memory and rendering overhead.
-- V1.3 stability refinements: send explicit per-track lock-screen artwork (including a LEON fallback for tracks without covers), validate new cover images asynchronously, keep app artwork independent from system media metadata, build playback queues off the UI thread, add safe spacing above Android navigation controls, reduce polling and background-image decoding work, and pause decorative motion in battery-saver mode.
+- App artwork and Android lock-screen artwork are handled separately: LEON keeps each track's local cover URI for the in-app player, while tracks without a cover receive explicit LEON fallback artwork in the media metadata. The app no longer mutates the active playback queue during cover changes. The Now Playing artwork supports animated GIF/WebP sources on Android 9+ and retains the gentle breathing animation while playing.
+- V1.3 stability refinements: send explicit fallback artwork for tracks without local covers, keep the app's artwork source separate from lock-screen metadata, avoid replacing the active media item during track transitions, build playback queues off the UI thread, and keep decorative motion lighter in battery-saver mode.
 - Dismissing LEON from Recent Apps does not stop active playback; the media session and system playback controls remain available while music is playing.
 - The expanded Now Playing screen shows long song titles in a fixed two-line area, with very slow horizontal scrolling when needed. Artist names remain on one line and use an ellipsis when too long.
 - The V1.3 release is the latest release; future feature updates will use V1.3 or later.
