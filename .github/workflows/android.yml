@@ -27,25 +27,25 @@ jobs:
         working-directory: leon_project
         run: gradle --no-daemon assembleDebug
       - name: Prepare public APK
-        run: cp leon_project/app/build/outputs/apk/debug/app-debug.apk LEON-v1.2.apk
+        run: cp leon_project/app/build/outputs/apk/debug/app-debug.apk LEON-v1.3.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LEON-V1.2-APK
-          path: LEON-v1.2.apk
+          name: LEON-V1.3-APK
+          path: LEON-v1.3.apk
           if-no-files-found: error
           retention-days: 30
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Publish V1.2 APK')
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Publish V1.3 APK')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.2 --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v1.2 LEON-v1.2.apk --clobber --repo "${{ github.repository }}"
+          if gh release view v1.3 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v1.3 LEON-v1.3.apk --clobber --repo "${{ github.repository }}"
           else
-            gh release create v1.2 LEON-v1.2.apk \
+            gh release create v1.3 LEON-v1.3.apk \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
-              --title "LEON V1.2 — Icon Refresh" \
-              --notes "LEON V1.2 refreshes the launcher icon with a cleaner, more recognisable mark while preserving the original neon colour palette."
+              --title "LEON V1.3 — Now Playing Title Experience" \
+              --notes "LEON V1.3 improves the expanded Now Playing title display with a fixed two-line layout, very slow horizontal scrolling for long titles, pause-aware animation, and a single-line artist label. The compact player remains unchanged."
           fi
