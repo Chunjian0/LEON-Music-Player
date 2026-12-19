@@ -332,7 +332,11 @@ private fun LeonPlayerScreen(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { updateCurrent() }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val id = mediaItem?.mediaId?.toLongOrNull()
+                currentArtwork = tracks.firstOrNull { it.id == id }?.takeIf { it.albumId > 0L }?.artwork
+                updateCurrent()
+            }
             override fun onPlaybackStateChanged(playbackState: Int) { updateCurrent() }
             override fun onRepeatModeChanged(mode: Int) { repeatMode = mode }
             override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffle = enabled }
@@ -349,6 +353,8 @@ private fun LeonPlayerScreen(
                 playing = player.isPlaying
                 repeatMode = player.repeatMode
                 shuffle = player.shuffleModeEnabled
+                val currentId = player.currentMediaItem?.mediaId?.toLongOrNull()
+                currentArtwork = tracks.firstOrNull { it.id == currentId }?.takeIf { it.albumId > 0L }?.artwork
                 updateCurrent()
             }
             delay(if (player?.isPlaying == true) 1000L else 1500L)
@@ -508,7 +514,7 @@ private fun LeonPlayerScreen(
     if (nowPlayingOpen) {
         FullNowPlayingDialog(player, playing, shownTitle = player?.mediaMetadata?.title?.toString() ?: currentTitle,
             shownArtist = player?.mediaMetadata?.artist?.toString() ?: currentArtist,
-            artworkUri = player?.mediaMetadata?.artworkUri,
+            artworkUri = currentArtwork,
             position = position, duration = duration, repeatMode = repeatMode, shuffle = shuffle,
             onDismiss = { nowPlayingOpen = false },
             onTogglePlay = startOrResumePlayback,
@@ -576,7 +582,7 @@ private fun PlayerPanel(
     val metadata = player?.mediaMetadata
     val shownTitle = metadata?.title?.toString()?.takeIf { it.isNotBlank() } ?: title
     val shownArtist = metadata?.artist?.toString()?.takeIf { it.isNotBlank() } ?: artist
-    val shownArt = metadata?.artworkUri
+    val shownArt = artwork
     val actualDuration = (player?.duration?.takeIf { it > 0 } ?: duration).coerceAtLeast(0L)
     val actualPosition = position.coerceIn(0L, actualDuration.coerceAtLeast(0L))
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).background(Color(0x990A111D), RoundedCornerShape(20.dp)).border(1.dp, Color(0x7743E8F5), RoundedCornerShape(20.dp)).padding(13.dp)) {
