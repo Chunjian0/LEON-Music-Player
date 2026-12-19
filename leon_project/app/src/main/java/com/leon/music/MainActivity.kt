@@ -93,6 +93,7 @@ private object ArtworkBitmapCache {
     fun put(key: String, bitmap: android.graphics.Bitmap) { cache.put(key, bitmap) }
 }
 
+// V1.3 stability build includes the matching persistent PlaybackService task-removal behavior.
 class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
