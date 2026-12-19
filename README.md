@@ -88,6 +88,8 @@ Output:
 - V1.3 refines the expanded Now Playing title area with a fixed two-line layout and very slow horizontal scrolling for overflow. Scrolling pauses with playback and resumes from the same position; artist names stay on one line with ellipsis.
 - The compact Now Playing panel remains unchanged.
 - Artwork handling was improved to prevent a previous track's cover from being reused when the next track has no valid album-art URI. Album images are decoded at a smaller size and cached to reduce memory and rendering overhead.
+- V1.3 stability refinements: explicitly clear missing artwork metadata, add safe spacing above Android navigation controls, reduce polling and background-image decoding work, and pause decorative motion in battery-saver mode.
+- Dismissing LEON from Recent Apps does not stop active playback; the media session and system playback controls remain available while music is playing.
 - The expanded Now Playing screen shows long song titles in a fixed two-line area, with very slow horizontal scrolling when needed. Artist names remain on one line and use an ellipsis when too long.
 - The V1.3 release is the latest release; future feature updates will use V1.3 or later.
 
