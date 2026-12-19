@@ -85,7 +85,7 @@ Output:
 
 - Current release: **LEON V1.3**
 - Android version code: **18**
-- Next/Previous always starts playback, even when the current song was paused. The same behavior is applied at the MediaSession level so in-app, lock-screen, notification and supported external media controls behave consistently.
+- Next/Previous always starts playback, even when the current song was paused (including when triggered from the lock screen or notification controls). The same behavior is applied at the MediaSession level so in-app, lock-screen, notification and supported external media controls behave consistently.
 - The compact Now Playing panel remains unchanged.
 - App artwork and Android lock-screen artwork are handled separately. Tracks without a local cover receive LEON fallback artwork in the media metadata, and the active playback queue is not replaced during track transitions.
 - The Now Playing artwork supports animated GIF/WebP sources on Android 9+ and retains the gentle breathing animation while playing.
