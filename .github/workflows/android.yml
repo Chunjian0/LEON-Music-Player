@@ -46,6 +46,6 @@ jobs:
             gh release create v1.3 LEON-v1.3.apk \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
-              --title "LEON V1.3 — Lock Screen Artwork & Playback Stability" \
-              --notes "LEON V1.3 restores animated album artwork support in Now Playing (animated GIF/WebP sources on Android 9+) and restores the full gentle breathing animation while playing. App artwork remains independent from lock-screen metadata. Tracks without local covers receive explicit LEON fallback artwork, and the active playback queue is no longer mutated during track transitions to avoid disrupting in-app artwork or playback. Playback remains offline-only."
+              --title "LEON V1.3 — Playback Controls & Artwork Stability" \
+              --notes "Next and Previous now always start playback, including when the current track was paused. This behavior is consistent across the app, Android lock screen, notification and supported external media controls. Existing local artwork separation and Now Playing presentation are retained. Playback remains offline-only."
           fi
