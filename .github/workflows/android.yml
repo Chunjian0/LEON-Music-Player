@@ -47,5 +47,5 @@ jobs:
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
               --title "LEON V1.3 — Lock Screen Artwork & Playback Stability" \
-              --notes "LEON V1.3 separates in-app album artwork from lock-screen metadata. The app continues to display each track's local album cover, while Android lock-screen controls receive a fresh LEON fallback tile immediately for tracks without readable artwork; valid covers are decoded and supplied asynchronously. This prevents a previous song's image from lingering on the lock screen. Playback remains offline-only and the player layout is unchanged."
+              --notes "LEON V1.3 restores animated album artwork support in Now Playing (animated GIF/WebP sources on Android 9+) and restores the full gentle breathing animation while playing. App artwork remains independent from lock-screen metadata. Tracks without local covers receive explicit LEON fallback artwork, and the active playback queue is no longer mutated during track transitions to avoid disrupting in-app artwork or playback. Playback remains offline-only."
           fi
