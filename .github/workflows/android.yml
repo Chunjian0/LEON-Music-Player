@@ -46,6 +46,6 @@ jobs:
             gh release create v1.3 LEON-v1.3.apk \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
-              --title "LEON V1.3 — Now Playing Title Experience & UI Polish" \
-              --notes "LEON V1.3 improves the expanded Now Playing title display with a fixed two-line layout, very slow horizontal scrolling for long titles, pause-aware animation that preserves the scroll position, and a single-line artist label with ellipsis. The compact player remains unchanged. Both title lines are centred when they fit and scroll smoothly only when they overflow."
+              --title "LEON V1.3 — Lock Screen Artwork & Playback Stability" \
+              --notes "LEON V1.3 includes a lock-screen artwork isolation fix: previous cover metadata is cleared immediately on every track transition, new album-art URIs are validated asynchronously, and outdated artwork checks cannot overwrite the next track. Playback queue construction is moved off the UI thread to reduce brief freezes when changing tracks. Existing player UI and offline-only playback remain unchanged."
           fi
