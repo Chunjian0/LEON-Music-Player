@@ -21,6 +21,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -533,7 +534,7 @@ private fun PlayerPanel(
             AlbumArt(shownArt, Modifier.size(62.dp), shownTitle, shownArtist)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text("NOW PLAYING  /  LEON AUDIO", color = LeonCyan, fontSize = 8.sp, letterSpacing = 1.4.sp)
-                Text(shownTitle, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                Text(shownTitle, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 2000, initialDelayMillis = 1500, velocity = 18.dp))
                 Text(shownArtist, color = Color(0xFFD2DEEC), fontSize = 11.sp, maxLines = 1)
             }
             Box(Modifier.size(8.dp).background(if (playing) LeonCyan else LeonMuted, RoundedCornerShape(50)))
