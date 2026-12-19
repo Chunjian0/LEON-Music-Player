@@ -678,7 +678,7 @@ private fun FullNowPlayingDialog(
                 ) {
                     Box(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).horizontalScroll(firstLineScroll),
-                        contentAlignment = Alignment.CenterStart
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(firstLine, color = LeonText, fontSize = 21.sp, fontWeight = FontWeight.Bold,
                             maxLines = 1, softWrap = false, style = titleStyle)
@@ -686,7 +686,7 @@ private fun FullNowPlayingDialog(
                     if (secondLine.isNotBlank()) {
                         Box(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).horizontalScroll(secondLineScroll),
-                            contentAlignment = Alignment.CenterStart
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(secondLine, color = LeonText, fontSize = 21.sp, fontWeight = FontWeight.Bold,
                                 maxLines = 1, softWrap = false, style = titleStyle)
