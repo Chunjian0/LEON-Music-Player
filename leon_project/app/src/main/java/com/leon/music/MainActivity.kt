@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,6 +69,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -101,6 +103,7 @@ class MainActivity : ComponentActivity() {
     private var status by mutableStateOf("Preparing your music library…")
     private val prefs by lazy { getSharedPreferences("leon_player", MODE_PRIVATE) }
     private val scanHandler = Handler(Looper.getMainLooper())
+    private var playRequestId = 0L
     private val scanRunnable = Runnable { scanMusic() }
     private val audioObserver = object : ContentObserver(scanHandler) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
@@ -185,25 +188,36 @@ class MainActivity : ComponentActivity() {
     private fun playTrack(index: Int) {
         val p = controller
         if (p == null) { status = "Player is connecting. Tap the track again in a moment."; return }
-        val items = tracks.map { t ->
-            // Only attach a MediaStore album-art URI when this track has a valid album ID.
-            // A missing artwork URI must stay missing instead of inheriting stale session art.
-            val metadata = MediaMetadata.Builder()
-                .setTitle(t.title)
-                .setArtist(t.artist)
-                .setAlbumTitle(t.album)
-            if (t.albumId > 0L) metadata.setArtworkUri(t.artwork) else metadata.setArtworkUri(null)
-            MediaItem.Builder()
-                .setUri(t.uri)
-                .setMediaId(t.id.toString())
-                .setMediaMetadata(metadata.build())
-                .build()
+        val snapshot = tracks.toList()
+        if (index !in snapshot.indices) return
+        val requestId = ++playRequestId
+
+        // Build the full queue away from the UI thread. Large libraries should not
+        // freeze the interface briefly whenever the user starts a different track.
+        lifecycleScope.launch {
+            val items = withContext(Dispatchers.Default) {
+                snapshot.map { t ->
+                    val metadata = MediaMetadata.Builder()
+                        .setTitle(t.title)
+                        .setArtist(t.artist)
+                        .setAlbumTitle(t.album)
+                    // This is only a candidate URI. PlaybackService validates it
+                    // asynchronously before exposing it to Android's lock screen.
+                    if (t.albumId > 0L) metadata.setArtworkUri(t.artwork)
+                    MediaItem.Builder()
+                        .setUri(t.uri)
+                        .setMediaId(t.id.toString())
+                        .setMediaMetadata(metadata.build())
+                        .build()
+                }
+            }
+            // Ignore an older queue build if the user selected another song meanwhile.
+            if (requestId != playRequestId || controller !== p) return@launch
+            p.shuffleModeEnabled = prefs.getBoolean("shuffle_enabled", true)
+            p.setMediaItems(items, index, 0L)
+            p.prepare()
+            p.play()
         }
-        // LEON starts in automatic shuffle mode by default. The choice is remembered.
-        p.shuffleModeEnabled = prefs.getBoolean("shuffle_enabled", true)
-        p.setMediaItems(items, index, 0L)
-        p.prepare()
-        p.play()
     }
 
     private fun loadFavorites(): Set<Long> = prefs.getStringSet("favorites", emptySet())?.mapNotNull { it.toLongOrNull() }?.toSet() ?: emptySet()
