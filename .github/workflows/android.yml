@@ -47,5 +47,5 @@ jobs:
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
               --title "LEON V1.3 — Lock Screen Artwork & Playback Stability" \
-              --notes "LEON V1.3 includes a lock-screen artwork isolation fix: previous cover metadata is cleared immediately on every track transition, new album-art URIs are validated asynchronously, and outdated artwork checks cannot overwrite the next track. Playback queue construction is moved off the UI thread to reduce brief freezes when changing tracks. Existing player UI and offline-only playback remain unchanged."
+              --notes "LEON V1.3 separates in-app album artwork from lock-screen metadata. The app continues to display each track's local album cover, while Android lock-screen controls receive a fresh LEON fallback tile immediately for tracks without readable artwork; valid covers are decoded and supplied asynchronously. This prevents a previous song's image from lingering on the lock screen. Playback remains offline-only and the player layout is unchanged."
           fi
