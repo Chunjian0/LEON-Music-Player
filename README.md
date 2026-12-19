@@ -29,13 +29,13 @@ LEON is an offline-first music player for Android. It focuses on your own audio 
 | Feature | Description |
 |---|---|
 | 🎵 Local music library | Scan and play audio stored on your Android device. |
-| ▶️ Playback | Play/pause, previous/next, seek, shuffle and repeat. |
+| ▶️ Playback | Play/pause, previous/next, seek, shuffle and repeat. Next/Previous always starts the selected track, even if playback was paused. |
 | 🔎 Search | Find tracks by title, artist or album. |
 | 💙 Favourites | Keep favourite tracks saved between sessions. |
 | 📂 Playlists | Create playlists, add or remove songs, and browse translucent playlist cards. |
 | ✨ Now Playing | Full-screen player with animated visual details, gentle automatic scrolling for long titles in the compact player, and fully wrapped song and artist names in the expanded player. |
 | 🖼️ Custom backgrounds | Choose your own image and personalise the player. |
-| 🧩 Artwork handling | Validate each track's cover independently and clear stale artwork from the Android lock screen before loading the next cover. |
+| 🧩 Artwork handling | Keep in-app artwork separate from Android lock-screen artwork and prevent stale covers from carrying over between tracks. |
 | 📱 Android media controls | Playback notification and lock-screen controls. |
 
 ## Screenshots
@@ -84,14 +84,14 @@ Output:
 ## Version
 
 - Current release: **LEON V1.3**
-- Android version code: **17**
-- V1.3 refines the expanded Now Playing title area with a fixed two-line layout and very slow horizontal scrolling for overflow. Scrolling pauses with playback and resumes from the same position; artist names stay on one line with ellipsis.
+- Android version code: **18**
+- Next/Previous always starts playback, even when the current song was paused. The same behavior is applied at the MediaSession level so in-app, lock-screen, notification and supported external media controls behave consistently.
 - The compact Now Playing panel remains unchanged.
-- App artwork and Android lock-screen artwork are handled separately: LEON keeps each track's local cover URI for the in-app player, while tracks without a cover receive explicit LEON fallback artwork in the media metadata. The app no longer mutates the active playback queue during cover changes. The Now Playing artwork supports animated GIF/WebP sources on Android 9+ and retains the gentle breathing animation while playing.
-- V1.3 stability refinements: send explicit fallback artwork for tracks without local covers, keep the app's artwork source separate from lock-screen metadata, avoid replacing the active media item during track transitions, build playback queues off the UI thread, and keep decorative motion lighter in battery-saver mode.
+- App artwork and Android lock-screen artwork are handled separately. Tracks without a local cover receive LEON fallback artwork in the media metadata, and the active playback queue is not replaced during track transitions.
+- The Now Playing artwork supports animated GIF/WebP sources on Android 9+ and retains the gentle breathing animation while playing.
+- V1.3 stability refinements include off-main-thread queue preparation, reduced UI polling, and lighter decorative motion in battery-saver mode.
 - Dismissing LEON from Recent Apps does not stop active playback; the media session and system playback controls remain available while music is playing.
 - The expanded Now Playing screen shows long song titles in a fixed two-line area, with very slow horizontal scrolling when needed. Artist names remain on one line and use an ellipsis when too long.
-- The V1.3 release is the latest release; future feature updates will use V1.3 or later.
 
 ## Feedback
 
