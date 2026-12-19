@@ -606,20 +606,42 @@ private fun FullNowPlayingDialog(
                 scaleY = artworkScale
             }, shownTitle, shownArtist)
             Spacer(Modifier.height(24.dp))
-            // Keep complete track metadata readable: wrap long titles and artist names
-            // instead of truncating them. The surrounding dialog remains vertically scrollable.
+            // Keep a fixed two-line title window. Longer titles gently scroll vertically
+            // inside this window, revealing every wrapped line without moving player controls.
+            val titleScrollState = rememberScrollState()
+            LaunchedEffect(shownTitle) {
+                titleScrollState.scrollTo(0)
+                while (true) {
+                    delay(1800)
+                    val overflow = titleScrollState.maxValue
+                    if (overflow > 0) {
+                        titleScrollState.animateScrollTo(overflow, animationSpec = tween(durationMillis = 1600))
+                        delay(1400)
+                        titleScrollState.animateScrollTo(0, animationSpec = tween(durationMillis = 900))
+                    } else {
+                        delay(1200)
+                    }
+                }
+            }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    shownTitle,
-                    color = LeonText,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    softWrap = true
-                )
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(4.dp))
+                        .verticalScroll(titleScrollState),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Text(
+                        shownTitle,
+                        color = LeonText,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        softWrap = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Text(
                     shownArtist,
                     color = LeonMuted,
