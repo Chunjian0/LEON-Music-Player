@@ -636,6 +636,10 @@ private fun FullNowPlayingDialog(
                 val firstLineScroll = rememberScrollState()
                 val secondLineScroll = rememberScrollState()
 
+                LaunchedEffect(shownTitle) {
+                    firstLineScroll.scrollTo(0)
+                    secondLineScroll.scrollTo(0)
+                }
                 LaunchedEffect(shownTitle, playing, firstLine) {
                     if (playing) {
                         while (true) {
