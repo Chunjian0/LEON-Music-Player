@@ -6,6 +6,7 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode as AnimationRepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -189,7 +191,7 @@ class MainActivity : ComponentActivity() {
                 .setTitle(t.title)
                 .setArtist(t.artist)
                 .setAlbumTitle(t.album)
-            if (t.albumId > 0L) metadata.setArtworkUri(t.artwork)
+            if (t.albumId > 0L) metadata.setArtworkUri(t.artwork) else metadata.setArtworkUri(null)
             MediaItem.Builder()
                 .setUri(t.uri)
                 .setMediaId(t.id.toString())
@@ -298,8 +300,17 @@ private fun LeonPlayerScreen(
     val backgroundBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, activeBackgroundUri) {
         value = null
         value = withContext(Dispatchers.IO) {
-            try { activeBackgroundUri?.let { context.contentResolver.openInputStream(android.net.Uri.parse(it))?.use { stream -> android.graphics.BitmapFactory.decodeStream(stream) } } }
-            catch (_: Exception) { null }
+            try {
+                activeBackgroundUri?.let { raw ->
+                    val uri = android.net.Uri.parse(raw)
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+                    val largest = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+                    val sample = Integer.highestOneBit((largest / 1440).coerceAtLeast(1))
+                    val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
+                }
+            } catch (_: Exception) { null }
         }
     }
 
@@ -325,7 +336,7 @@ private fun LeonPlayerScreen(
                 shuffle = player.shuffleModeEnabled
                 updateCurrent()
             }
-            delay(500)
+            delay(if (player?.isPlaying == true) 1000L else 1500L)
         }
     }
 
@@ -606,22 +617,24 @@ private fun FullNowPlayingDialog(
     onDismiss: () -> Unit, onTogglePlay: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
     onSeek: (Long) -> Unit, onRepeat: () -> Unit, onShuffle: () -> Unit
 ) {
-    val motion = rememberInfiniteTransition(label = "now-playing-motion")
-    val artworkScale by motion.animateFloat(
-        initialValue = 0.985f, targetValue = 1.015f,
-        animationSpec = infiniteRepeatable(animation = tween(2600), repeatMode = AnimationRepeatMode.Reverse),
+    val context = LocalContext.current
+    val powerManager = context.getSystemService(PowerManager::class.java)
+    val lowPowerMode = powerManager?.isPowerSaveMode == true
+    val artworkScale by animateFloatAsState(
+        targetValue = if (playing && !lowPowerMode) 1.015f else 1f,
+        animationSpec = if (playing && !lowPowerMode) infiniteRepeatable(animation = tween(2600), repeatMode = AnimationRepeatMode.Reverse) else tween(180),
         label = "artwork-breathe"
     )
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(LeonBg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onDismiss) { Icon(Icons.Default.KeyboardArrowDown, "Close player", tint = LeonText) }
                 Text("LEON AUDIO", color = LeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
-                AnimatedEqualizer()
+                AnimatedEqualizer(playing && !lowPowerMode)
             }
             Spacer(Modifier.height(18.dp))
             AlbumArt(artworkUri, Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
@@ -746,17 +759,15 @@ private fun FullNowPlayingDialog(
 }
 
 @Composable
-private fun AnimatedEqualizer() {
-    val transition = rememberInfiniteTransition(label = "equalizer-flow")
+private fun AnimatedEqualizer(animate: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
         for (index in 0..4) {
-            val height by transition.animateFloat(
-                initialValue = 0.25f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 520 + index * 95, delayMillis = index * 75),
+            val height by animateFloatAsState(
+                targetValue = if (animate) 1f else 0.25f,
+                animationSpec = if (animate) infiniteRepeatable(
+                    animation = tween(durationMillis = 650 + index * 110, delayMillis = index * 90),
                     repeatMode = AnimationRepeatMode.Reverse
-                ),
+                ) else tween(180),
                 label = "equalizer-bar-$index"
             )
             Box(
