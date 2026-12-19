@@ -33,7 +33,7 @@ LEON is an offline-first music player for Android. It focuses on your own audio 
 | 🔎 Search | Find tracks by title, artist or album. |
 | 💙 Favourites | Keep favourite tracks saved between sessions. |
 | 📂 Playlists | Create playlists, add or remove songs, and browse translucent playlist cards. |
-| ✨ Now Playing | Full-screen player with animated visual details. |
+| ✨ Now Playing | Full-screen player with animated visual details, plus gentle automatic scrolling for long song titles in the compact player. |
 | 🖼️ Custom backgrounds | Choose your own image and personalise the player. |
 | 📱 Android media controls | Playback notification and lock-screen controls. |
 
@@ -85,6 +85,7 @@ Output:
 - Current release: **LEON V1.2**
 - Android version code: **13**
 - V1.2 includes the centred light-cyan launcher logo refresh.
+- Long song titles in the lower Now Playing panel slowly scroll after a short pause, making the full title readable without rushing.
 - The V1.2 release is the latest release; future feature updates will use V1.3 or later.
 
 ## Feedback
