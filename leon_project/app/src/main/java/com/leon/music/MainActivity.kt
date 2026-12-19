@@ -74,6 +74,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -135,6 +138,12 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("leon_player", MODE_PRIVATE) }
     private val scanHandler = Handler(Looper.getMainLooper())
     private var playRequestId = 0L
+    private var queueBuildJob: Job? = null
+    private var scanJob: Job? = null
+    private var cachedQueue: List<MediaItem>? = null
+    private var libraryGeneration = 0L
+    private var loadedQueueGeneration = -1L
+    private var pendingPlayIndex: Int? = null
     // Cache lock-screen cover validation per album; this does not affect in-app artwork loading.
     private val lockScreenArtworkAvailability = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
     private val scanRunnable = Runnable { scanMusic() }
@@ -200,22 +209,37 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scanMusic() {
-        tracks.clear()
-        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DURATION)
-        contentResolver.query(collection, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { c ->
-            val id = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val title = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val album = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            val albumId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-            val duration = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            while (c.moveToNext()) {
-                val trackId = c.getLong(id)
-                tracks.add(Track(trackId, c.getString(title) ?: "Unknown title", c.getString(artist)?.takeUnless { it == "<unknown>" } ?: "Unknown artist", c.getString(album) ?: "Unknown album", c.getLong(albumId), c.getLong(duration), ContentUris.withAppendedId(collection, trackId)))
+        // MediaStore queries can be slow on large libraries; never run them on the UI thread.
+        scanJob?.cancel()
+        scanJob = lifecycleScope.launch {
+            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val scannedTracks = withContext(Dispatchers.IO) {
+                val result = mutableListOf<Track>()
+                val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DURATION)
+                contentResolver.query(collection, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { c ->
+                    val id = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    val title = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                    val artist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                    val album = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                    val albumId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                    val duration = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                    while (c.moveToNext()) {
+                        val trackId = c.getLong(id)
+                        result.add(Track(trackId, c.getString(title) ?: "Unknown title", c.getString(artist)?.takeUnless { it == "<unknown>" } ?: "Unknown artist", c.getString(album) ?: "Unknown album", c.getLong(albumId), c.getLong(duration), ContentUris.withAppendedId(collection, trackId)))
+                    }
+                }
+                result
             }
+            tracks.clear()
+            tracks.addAll(scannedTracks)
+            // A refreshed library invalidates the cached playback queue.
+            libraryGeneration++
+            cachedQueue = null
+            queueBuildJob?.cancel()
+            queueBuildJob = null
+            pendingPlayIndex = null
+            status = if (tracks.isEmpty()) "No local music found. Add audio files, then tap refresh." else "${tracks.size} tracks found on this device."
         }
-        status = if (tracks.isEmpty()) "No local music found. Add audio files, then tap refresh." else "${tracks.size} tracks found on this device."
     }
 
     private fun playTrack(index: Int) {
@@ -223,38 +247,60 @@ class MainActivity : ComponentActivity() {
         if (p == null) { status = "Player is connecting. Tap the track again in a moment."; return }
         val snapshot = tracks.toList()
         if (index !in snapshot.indices) return
-        val requestId = ++playRequestId
 
-        // Build the full queue off the UI thread. Validate lock-screen artwork
-        // independently: a non-zero albumId does not guarantee that a readable
-        // album image actually exists on this device.
-        lifecycleScope.launch {
+        // If the library queue is already loaded, seek inside it instead of
+        // replacing the whole playlist and preparing ExoPlayer again.
+        cachedQueue?.let { queue ->
+            if (queue.isNotEmpty() && loadedQueueGeneration == libraryGeneration) {
+                p.shuffleModeEnabled = prefs.getBoolean("shuffle_enabled", true)
+                p.seekTo(index, 0L)
+                p.play()
+                return
+            }
+        }
+
+        // Only one queue build may run. Rapid taps update the requested index
+        // rather than starting more full-library artwork scans.
+        pendingPlayIndex = index
+        playRequestId++
+        if (queueBuildJob?.isActive == true) return
+
+        val generation = libraryGeneration
+        queueBuildJob = lifecycleScope.launch {
             val items = withContext(Dispatchers.IO) {
-                snapshot.map { t ->
-                    val metadata = MediaMetadata.Builder()
-                        .setTitle(t.title)
-                        .setArtist(t.artist)
-                        .setAlbumTitle(t.album)
-                    if (hasReadableLockScreenArtwork(t)) {
-                        metadata.setArtworkUri(t.artwork)
-                    } else {
-                        // Always provide a fresh, explicit image for tracks without
-                        // a readable cover so Android cannot keep the previous song's art.
-                        metadata.setArtworkData(LockScreenFallbackArtwork.bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                val buildContext = currentCoroutineContext()
+                buildList {
+                    for (t in snapshot) {
+                        buildContext.ensureActive()
+                        val metadata = MediaMetadata.Builder()
+                            .setTitle(t.title)
+                            .setArtist(t.artist)
+                            .setAlbumTitle(t.album)
+                        if (hasReadableLockScreenArtwork(t)) {
+                            metadata.setArtworkUri(t.artwork)
+                        } else {
+                            // Explicit LEON fallback prevents Android from reusing
+                            // the previous track's lock-screen artwork.
+                            metadata.setArtworkData(LockScreenFallbackArtwork.bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                        }
+                        add(MediaItem.Builder()
+                            .setUri(t.uri)
+                            .setMediaId(t.id.toString())
+                            .setMediaMetadata(metadata.build())
+                            .build())
                     }
-                    MediaItem.Builder()
-                        .setUri(t.uri)
-                        .setMediaId(t.id.toString())
-                        .setMediaMetadata(metadata.build())
-                        .build()
                 }
             }
-            // Ignore an older queue build if the user selected another song meanwhile.
-            if (requestId != playRequestId || controller !== p) return@launch
+            if (generation != libraryGeneration || controller !== p) return@launch
+            cachedQueue = items
+            val targetIndex = pendingPlayIndex?.takeIf { it in items.indices } ?: index
+            pendingPlayIndex = null
             p.shuffleModeEnabled = prefs.getBoolean("shuffle_enabled", true)
-            p.setMediaItems(items, index, 0L)
+            p.setMediaItems(items, targetIndex, 0L)
             p.prepare()
             p.play()
+            loadedQueueGeneration = generation
+            queueBuildJob = null
         }
     }
 
@@ -870,11 +916,27 @@ private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier, title
         value = withContext(Dispatchers.IO) {
             if (uri == null) null else runCatching {
                 if (Build.VERSION.SDK_INT >= 28) {
-                    // ImageDecoder preserves animated GIF/WebP album covers when present.
-                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(context.contentResolver, uri))
+                    // Keep animated covers, but cap their decoded dimensions to avoid
+                    // allocating huge full-resolution images during rapid track changes.
+                    val source = ImageDecoder.createSource(context.contentResolver, uri)
+                    ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
+                        val width = info.size.width
+                        val height = info.size.height
+                        val largest = maxOf(width, height)
+                        if (largest > 512) {
+                            val scale = 512f / largest.toFloat()
+                            decoder.setTargetSize((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
+                        }
+                    }
                 } else {
-                    val bitmap = ArtworkBitmapCache.get(artworkKey) ?: context.contentResolver.openInputStream(uri)?.use {
-                        android.graphics.BitmapFactory.decodeStream(it)
+                    val cached = ArtworkBitmapCache.get(artworkKey)
+                    val bitmap = cached ?: run {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        val largest = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+                        val sample = Integer.highestOneBit((largest / 512).coerceAtLeast(1))
+                        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
                     }?.also { ArtworkBitmapCache.put(artworkKey, it) }
                     bitmap?.let { BitmapDrawable(context.resources, it) }
                 }
