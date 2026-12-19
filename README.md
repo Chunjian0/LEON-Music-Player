@@ -35,7 +35,7 @@ LEON is an offline-first music player for Android. It focuses on your own audio 
 | 📂 Playlists | Create playlists, add or remove songs, and browse translucent playlist cards. |
 | ✨ Now Playing | Full-screen player with animated visual details, gentle automatic scrolling for long titles in the compact player, and fully wrapped song and artist names in the expanded player. |
 | 🖼️ Custom backgrounds | Choose your own image and personalise the player. |
-| 🧩 Artwork handling | Keep album artwork isolated per track, clear missing covers, and cache downsampled artwork to reduce UI work. |
+| 🧩 Artwork handling | Validate each track's cover independently and clear stale artwork from the Android lock screen before loading the next cover. |
 | 📱 Android media controls | Playback notification and lock-screen controls. |
 
 ## Screenshots
@@ -84,11 +84,11 @@ Output:
 ## Version
 
 - Current release: **LEON V1.3**
-- Android version code: **14**
+- Android version code: **15**
 - V1.3 refines the expanded Now Playing title area with a fixed two-line layout and very slow horizontal scrolling for overflow. Scrolling pauses with playback and resumes from the same position; artist names stay on one line with ellipsis.
 - The compact Now Playing panel remains unchanged.
 - Artwork handling was improved to prevent a previous track's cover from being reused when the next track has no valid album-art URI. Album images are decoded at a smaller size and cached to reduce memory and rendering overhead.
-- V1.3 stability refinements: explicitly clear missing artwork metadata, add safe spacing above Android navigation controls, reduce polling and background-image decoding work, and pause decorative motion in battery-saver mode.
+- V1.3 stability refinements: explicitly clear old lock-screen artwork on every track transition, validate new cover images asynchronously, build playback queues off the UI thread, add safe spacing above Android navigation controls, reduce polling and background-image decoding work, and pause decorative motion in battery-saver mode.
 - Dismissing LEON from Recent Apps does not stop active playback; the media session and system playback controls remain available while music is playing.
 - The expanded Now Playing screen shows long song titles in a fixed two-line area, with very slow horizontal scrolling when needed. Artist names remain on one line and use an ellipsis when too long.
 - The V1.3 release is the latest release; future feature updates will use V1.3 or later.
