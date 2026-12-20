@@ -45,6 +45,11 @@ class PlaybackService : MediaSessionService() {
             .apply {
                 shuffleModeEnabled = getSharedPreferences("leon_player", MODE_PRIVATE)
                     .getBoolean("shuffle_enabled", true)
+                // Shuffle should keep producing another randomized cycle instead
+                // of stopping after every item in the current shuffle order was played.
+                if (shuffleModeEnabled) {
+                    repeatMode = Player.REPEAT_MODE_ALL
+                }
 
                 addAnalyticsListener(object : AnalyticsListener {
                     override fun onAudioUnderrun(
