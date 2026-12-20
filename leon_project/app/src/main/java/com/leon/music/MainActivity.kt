@@ -592,6 +592,11 @@ private fun LeonPlayerScreen(
                 onShuffle = {
                     val enabled = !(player?.shuffleModeEnabled ?: false)
                     player?.shuffleModeEnabled = enabled
+                    // When shuffle is enabled, loop the shuffled queue so Next
+                    // continues with a fresh randomized cycle after its last item.
+                    if (enabled && player?.repeatMode == Player.REPEAT_MODE_OFF) {
+                        player.repeatMode = Player.REPEAT_MODE_ALL
+                    }
                     onShuffleChanged(enabled)
                 },
                 onOpen = { nowPlayingOpen = true }
