@@ -84,12 +84,12 @@ Output:
 ## Version
 
 - Current release: **LEON V1.3**
-- Android version code: **22**
+- Android version code: **23**
 - Next/Previous always starts playback, even when the current song was paused (including when triggered from the lock screen or notification controls). The same behavior is applied at the MediaSession level so in-app, lock-screen, notification and supported external media controls behave consistently.
 - The compact Now Playing panel remains unchanged.
 - App artwork and Android lock-screen artwork are handled separately. Lock-screen artwork is validated separately before being sent to Android. If a track has no readable local cover, LEON sends an explicit fallback image so the previous track's cover is not reused. In-app album artwork loading and display are unchanged.
 - The Now Playing artwork supports animated GIF/WebP sources on Android 9+ and retains the gentle breathing animation while playing.
-- Playback reliability: ExoPlayer now uses the local wake mode during active screen-off playback, explicit media audio attributes with Android audio-focus handling, and automatic pause when a wired/Bluetooth headset is disconnected. Lightweight audio-underrun, decoder and audio-sink diagnostics are available in Android logs for troubleshooting.
+- Playback reliability: ExoPlayer uses local wake mode during active screen-off playback, explicit media audio attributes with Android audio-focus handling, and automatic pause when a wired/Bluetooth headset is disconnected. Lightweight audio-underrun, decoder and audio-sink diagnostics are available in Android logs for troubleshooting. Build 23 also tunes the local-audio startup/rebuffer thresholds and applies consistent auto-resume behavior to both MediaSession Next/Previous navigation call paths. These changes aim to reduce track-start delay while retaining a practical buffer against interruptions.
 - Playback performance improvements: MediaStore library scans now run off the UI thread; the playback queue is built once per library refresh and reused for track selection; rapid taps while the first queue is building are coalesced into the latest selection; artwork decoding is capped at 512 px while preserving animated covers on Android 9+.
 - V1.3 stability refinements include off-main-thread queue preparation, reduced UI polling, and lighter decorative motion in battery-saver mode. The LEON AUDIO equalizer continues animating during playback, including when Android battery saver is enabled.
 - Dismissing LEON from Recent Apps does not stop active playback; the media session and system playback controls remain available while music is playing.
