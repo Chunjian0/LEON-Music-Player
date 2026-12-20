@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.session.MediaSession
@@ -19,14 +20,24 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        // Keep the CPU awake while audio is actively playing with the screen off.
-        // Audio focus is handled by Media3 so interruptions are coordinated with Android.
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        // Keep a useful safety buffer for local-file playback while allowing
+        // a newly selected track to start without waiting for a large buffer.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                10_000, // minimum buffer
+                30_000, // maximum buffer
+                250,    // initial playback threshold
+                750     // rebuffer threshold
+            )
+            .build()
+
         val player = ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -35,8 +46,6 @@ class PlaybackService : MediaSessionService() {
                 shuffleModeEnabled = getSharedPreferences("leon_player", MODE_PRIVATE)
                     .getBoolean("shuffle_enabled", true)
 
-                // Keep lightweight diagnostics so real audio underruns and decoder errors
-                // can be distinguished from UI animation/frame drops during testing.
                 addAnalyticsListener(object : AnalyticsListener {
                     override fun onAudioUnderrun(
                         eventTime: AnalyticsListener.EventTime,
@@ -83,10 +92,19 @@ class PlaybackService : MediaSessionService() {
             }
         exoPlayer = player
 
-        // A track change is an explicit request to listen to another song.
-        // Always resume playback after Next/Previous, including lock-screen,
-        // notification and supported external media controls.
+        // Handle both legacy and media-item navigation calls. Some controllers
+        // use seekToNext()/seekToPrevious(), while others use the media-item forms.
         val playbackPlayer = object : ForwardingPlayer(player) {
+            override fun seekToNext() {
+                super.seekToNext()
+                play()
+            }
+
+            override fun seekToPrevious() {
+                super.seekToPrevious()
+                play()
+            }
+
             override fun seekToNextMediaItem() {
                 super.seekToNextMediaItem()
                 play()
