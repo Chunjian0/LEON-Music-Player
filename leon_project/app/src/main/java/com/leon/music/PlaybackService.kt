@@ -1,5 +1,6 @@
 package com.leon.music
 
+import android.content.Context
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -7,10 +8,38 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+
+@OptIn(UnstableApi::class)
+private class LeonAudioRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioTrackPlaybackParams: Boolean
+    ): AudioSink {
+        // A moderately larger AudioTrack buffer helps absorb brief CPU scheduling
+        // delays when other apps become active, without changing the music data.
+        val bufferProvider = DefaultAudioTrackBufferSizeProvider.Builder()
+            .setMinPcmBufferDurationUs(500_000)
+            .setMaxPcmBufferDurationUs(1_000_000)
+            .setPcmBufferMultiplicationFactor(4)
+            .setPassthroughBufferDurationUs(500_000)
+            .build()
+
+        return DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .setAudioTrackBufferSizeProvider(bufferProvider)
+            .build()
+    }
+}
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -37,6 +66,7 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         val player = ExoPlayer.Builder(this)
+            .setRenderersFactory(LeonAudioRenderersFactory(this))
             .setLoadControl(loadControl)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setAudioAttributes(audioAttributes, true)

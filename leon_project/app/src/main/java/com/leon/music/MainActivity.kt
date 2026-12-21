@@ -19,6 +19,9 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -949,8 +952,26 @@ private fun AlbumArt(uri: android.net.Uri?, modifier: Modifier = Modifier, title
         }
     }
 
-    DisposableEffect(artworkDrawable) {
-        onDispose { (artworkDrawable as? AnimatedImageDrawable)?.stop() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(artworkDrawable, lifecycleOwner) {
+        val animated = artworkDrawable as? AnimatedImageDrawable
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> animated?.start()
+                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> animated?.stop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            animated?.start()
+        } else {
+            animated?.stop()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            animated?.stop()
+        }
     }
 
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF193344)), contentAlignment = Alignment.Center) {
