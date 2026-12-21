@@ -107,3 +107,39 @@ Found a bug or have an idea? [Open an issue](https://github.com/Chunjian0/LEON-M
 **LEON Music Player · Made for your own music library**
 
 </div>
+
+
+## Automated playback regression checks
+
+Every GitHub Actions build now runs local JVM playback regression tests before assembling the debug APK. The tests protect the configured ExoPlayer/AudioTrack buffer ranges and the initial Shuffle repeat policy. They are configuration regression tests; they do not prove that audio is dropout-free on physical phones.
+
+## Manual Android device stress-test matrix
+
+Run these checks on physical devices from different vendors and Android versions. Use the same locally stored audio file and the same LEON APK for each run.
+
+| Scenario | Procedure | Record |
+| --- | --- | --- |
+| Baseline | Play local audio for 10 minutes with LEON in foreground | Dropouts, distortion, playback errors |
+| App switching | While playing, open and switch between Facebook, Instagram, REDnote, Chrome and YouTube (do not start competing audio) | Any 0.1–0.5 s dropout or speed/pitch distortion |
+| UI/GPU load | Scroll image/video feeds for 10 minutes while audio continues | Dropouts and device temperature |
+| Memory pressure | Keep several ordinary apps open, then return to LEON and switch tracks | Playback continuity, process restart |
+| Screen off | Lock the phone and play for 30 minutes | Pauses, dropouts, notification/session state |
+| Navigation | Rapidly use Next/Previous and Shuffle for 2 minutes | Stuck queue, delayed transitions, errors |
+| Long run | Play continuously for 60 minutes with intermittent app switching | Total audible interruptions and crashes |
+
+For each run record device model, Android version, LEON build, audio format, wired/Bluetooth route, battery-saver state, and whether the issue was heard. A pass requires no audible dropout/distortion, no unexpected pause, and no crash during that run. Repeat each scenario at least twice before comparing devices.
+
+### Capture playback logs with ADB
+
+Connect a physical Android phone with USB debugging enabled, start playback, reproduce the issue, then capture:
+
+    adb logcat -c
+    adb logcat -v threadtime -s LEONPlayback:V AudioTrack:W AudioFlinger:W MediaCodec:W
+
+Stop the command after reproducing the issue and save the output. Look for Audio underrun, Audio sink error, Audio codec error, and Playback error. Log absence alone is not proof that no audible dropout occurred.
+
+### What CI can and cannot verify
+
+- GitHub Actions verifies that the Kotlin regression tests pass and that the Android debug APK assembles.
+- CI does not emulate every vendor's audio HAL, power manager, thermal behavior, or real-time audio scheduling.
+- Cross-brand claims require physical-device runs (or a cloud physical-device lab) and recorded results. Do not label emulator-only runs as Samsung/Xiaomi/OPPO device tests.

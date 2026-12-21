@@ -27,10 +27,10 @@ private class LeonAudioRenderersFactory(context: Context) : DefaultRenderersFact
         // A moderately larger AudioTrack buffer helps absorb brief CPU scheduling
         // delays when other apps become active, without changing the music data.
         val bufferProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-            .setMinPcmBufferDurationUs(500_000)
-            .setMaxPcmBufferDurationUs(1_000_000)
-            .setPcmBufferMultiplicationFactor(4)
-            .setPassthroughBufferDurationUs(500_000)
+            .setMinPcmBufferDurationUs(PlaybackTuning.AUDIO_TRACK_MIN_PCM_BUFFER_US)
+            .setMaxPcmBufferDurationUs(PlaybackTuning.AUDIO_TRACK_MAX_PCM_BUFFER_US)
+            .setPcmBufferMultiplicationFactor(PlaybackTuning.AUDIO_TRACK_PCM_MULTIPLIER)
+            .setPassthroughBufferDurationUs(PlaybackTuning.AUDIO_TRACK_PASSTHROUGH_BUFFER_US)
             .build()
 
         return DefaultAudioSink.Builder(context)
@@ -58,10 +58,10 @@ class PlaybackService : MediaSessionService() {
         // a newly selected track to start without waiting for a large buffer.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                10_000, // minimum buffer
-                30_000, // maximum buffer
-                250,    // initial playback threshold
-                750     // rebuffer threshold
+                PlaybackTuning.MIN_BUFFER_MS,
+                PlaybackTuning.MAX_BUFFER_MS,
+                PlaybackTuning.START_PLAYBACK_BUFFER_MS,
+                PlaybackTuning.REBUFFER_MS
             )
             .build()
 
@@ -74,11 +74,11 @@ class PlaybackService : MediaSessionService() {
             .build()
             .apply {
                 shuffleModeEnabled = getSharedPreferences("leon_player", MODE_PRIVATE)
-                    .getBoolean("shuffle_enabled", true)
+                    .getBoolean("shuffle_enabled", PlaybackTuning.SHUFFLE_ENABLED_BY_DEFAULT)
                 // Shuffle should keep producing another randomized cycle instead
                 // of stopping after every item in the current shuffle order was played.
                 if (shuffleModeEnabled) {
-                    repeatMode = Player.REPEAT_MODE_ALL
+                    repeatMode = PlaybackTuning.initialRepeatMode(shuffleModeEnabled)
                 }
 
                 addAnalyticsListener(object : AnalyticsListener {
